@@ -4,10 +4,10 @@ import {
 import {
   surfaces,
   floorSurface
-} from './materials.js?v=1.1.1';
+} from './materials.js?v=1.3.0';
 import {
-  bay
-} from './orders.js';
+  bay, packing
+} from './orders.js?v=1.3.0';
 
 export function makeFactory(T, renderer, scene, SKUS) {
   const obs = [],
@@ -196,30 +196,27 @@ export function makeFactory(T, renderer, scene, SKUS) {
       a = r;
     }
   }
-  for (let x of [-9, 9]) wall(x, 2, .14, 26);
-  for (let z of [-11, 15]) wall(0, z, 18, .14);
+  // Facing out from the studio (+z), the employee offices run to the right (-x).
+  // Production and studio door centres share the same centre line.
+  for (let x of [-17, 9]) wall(x, 2, .14, 26);
+  for (let z of [-11, 15]) wall(-4, z, 26, .14);
   wall(-1, -5.5, .13, 11);
-  wallWithDoors(0, -9, -1, [
-    [-6.7, -4.05]
-  ], true);
-  wallWithDoors(0, -1, 9, [
-    [bay.left, bay.right]
-  ]);
-  wallWithDoors(5, -9, -1, [
-    [-7.45, -5.75],
-    [-3.85, -2.15]
-  ], true);
-  wall(-5, 10, .12, 10, true);
+  wall(-9, -5.5, .13, 11, true);
+  wall(-13, -5.5, .13, 11, true);
+  wallWithDoors(0, -17, -9, [[-15.95, -14.05], [-11.95, -10.05]], true);
+  wallWithDoors(0, -9, -1, [[-6.7, -4.05]], true);
+  wallWithDoors(0, -1, 9, [[bay.left, bay.right]]);
+  wallWithDoors(5, -17, -1, [[-6.7, -4.05]]);
   wall(-1, 10, .12, 10);
-  wallWithDoors(5, -1, 9, [
-    [2.9, 5.1]
-  ]);
-  plaque('01', '工作打包区', 'PACKING', -5.38, 2.91, .102, 2.04);
+  wallWithDoors(5, -1, 9, [[2.9, 5.1]]);
+  plaque('01', '工作室 · 打包', 'STUDIO  /  PACKING', -5.375, 2.91, .102, 2.04);
   plaque('02', '仓库拣货区', 'WAREHOUSE', bay.x, 2.91, .102, 2.12);
-  plaque('03', '一号办公室', 'RECRUITMENT', -6.6, 2.91, 4.9, 1.83, Math.PI);
-  plaque('04', '二号办公室', 'RECRUITMENT', -3, 2.91, 4.9, 1.83, Math.PI);
-  plaque('05', '生产车间', 'PRODUCTION', 4, 2.91, 4.9, 1.96, Math.PI);
-  plaque('01', '打包台  →', 'EXIT  /  PACKING', 3.9, 2.98, -.11, 2.08, Math.PI);
+  plaque('01', '1 号雇佣台', 'HIRING  /  TEAM', -11, 2.91, .102, 1.93);
+  plaque('02', '2 号雇佣台', 'HIRING  /  MASTERS', -15, 2.91, .102, 1.93);
+  plaque('03', '生产车间', 'PRODUCTION', -5.375, 2.91, 4.9, 2.16, Math.PI);
+  plaque('04', '物流发货', 'DISPATCH', 4, 2.91, 4.9, 1.96, Math.PI);
+  plaque('01', '工作室  →', 'EXIT  /  PACKING', 3.9, 2.98, -.11, 2.08, Math.PI);
+  plaque('↑', '车间  ·  雇佣 →', 'WORKSHOP  /  HIRING', -5.375, 2.94, -.11, 2.30, Math.PI);
 
   function windowWall(x, z, w) {
     const dir = Math.sign(-z);
@@ -238,11 +235,12 @@ export function makeFactory(T, renderer, scene, SKUS) {
     }
   }
   for (let x of [-5, 3.9]) windowWall(x, -11, x < 0 ? 5.94 : 7.63);
-  for (let x of [-7, -3, 4]) windowWall(x, 15, x > 0 ? 6.8 : 3.15);
-  box(0, 3.4, 2, 18, .12, 26, M.ceiling);
+  for (const x of [-15, -11]) windowWall(x, -11, 3.13);
+  for (const x of [-13, -5, 4]) windowWall(x, 15, 6.68);
+  box(-4, 3.4, 2, 26, .12, 26, M.ceiling);
   for (const [cx, cz, w, d] of [
       [-5, -5.5, 8, 11],
-      [-5, 10, 8, 10]
+      [-13, -5.5, 8, 11]
     ]) {
     for (let i = 0; i <= 13; i++) box(cx + (i / 13 - .5) * w, 3.333, cz, .013, .015, d, M.metal);
     const count = Math.round(d / .61);
@@ -261,21 +259,28 @@ export function makeFactory(T, renderer, scene, SKUS) {
       for (let dz of [-.04, .04]) pipe(x, 2.991, z + dz, .043, 1.29, M.light, 'x');
     }
   }
-  for (let x of [-8.5, -5.1, -1.5, 2.5, 6, 8.7]) {
+  for (const z of [6.9, 10.4, 13.6]) {
+    box(-9, 3.21, z, 16, .27, .27, M.beam);
+    for (const x of [-15, -12, -8.9, -5.375, -2.4]) {
+      box(x, 3.04, z, 1.46, .07, .161, M.metal);
+      pipe(x, 2.99, z, .05, 1.37, M.light, 'x');
+    }
+  }
+  for (let x of [-16.4, -12.8, -8.5, -5.1, -1.5, 2.5, 6, 8.7]) {
     box(x, 3.215, 2.5, .27, .25, 5, M.beam);
     box(x, 3.06, 2.5, .18, .059, 1.69, M.metal);
     box(x, 3.018, 2.5, .145, .04, 1.6, M.light);
   }
   for (let z of [.65, 4.49]) {
-    pipe(0, 3.156, z, .086, 17.91, M.pipe, 'x');
-    for (let x = -8.7; x < 9; x += 2.2) {
+    pipe(-4, 3.156, z, .086, 25.91, M.pipe, 'x');
+    for (let x = -16.7; x < 9; x += 2.2) {
       pipe(x, 3.156, z, .11, .05, M.black, 'x');
       pipe(x, 3.24, z, .022, .14, M.metal);
       pipe(x + .16, 3.083, z, .027, .158, M.pipe);
       pipe(x + .16, 3.009, z, .066, .02, M.silver);
     }
   }
-  for (let x of [-7, -3.3, .54, 4.4, 7.4]) {
+  for (let x of [-14.9, -11, -7, -3.3, .54, 4.4, 7.4]) {
     const fan = new T.Group();
     fan.position.set(x, 2.87, 2.5);
     scene.add(fan);
@@ -402,7 +407,7 @@ export function makeFactory(T, renderer, scene, SKUS) {
   function officeDesk(x, z, a = 0, elder = false, width = 1.74) {
     const s = Math.sin(a),
       c = Math.cos(a);
-    table(x, z, a ? .85 : width, a ? width : .85);
+    table(x, z, Math.abs(s) > .5 ? .85 : width, Math.abs(s) > .5 ? width : .85);
     monitor(x - s * .116, z - c * .116, a);
     box(x + c * .57, .864, z - s * .57, .254, .102, .24, M.paper, false, a);
     box(x + c * .57, .92, z - s * .57, .252, .012, .229, M.blue, false, a);
@@ -434,18 +439,23 @@ export function makeFactory(T, renderer, scene, SKUS) {
   for (const z of [-8.84, -6.61, -4.38, -2.14]) officeDesk(-8.04, z, Math.PI / 2);
   const packTarget = {
     type: 'pack',
-    x: -3.02,
-    z: -7.9,
+    x: packing.x,
+    z: packing.z,
     name: '打包台'
   };
   targets.push(packTarget);
   table(-2.01, -7.9, 1.055, 2.88);
-  stool(packTarget.x, packTarget.z);
+  stool(-2.16, packing.z);
+  // Leave the floor in front of the bench clear for standing work.
+  for (const [z, sign] of [[packing.front, -1], [packing.back, 1]]) {
+    box(packing.left + .33, .005, z, .66, .007, .045, M.tape);
+    box(packing.left, .005, z + sign * .33, .045, .007, .66, M.tape);
+  }
   pile(-2.003, .818, -8.93, 7, 1, .95, false, .12);
   pile(-1.85, .01, -8.86, 6, 1, 1.03, false, .32);
   pile(-1.85, .009, -6.85, 7, 2, .98, false, -.28);
   pile(-1.77, .82, -6.81, 4, 0, .66, false, -.38);
-  sack(-1.77, -5.93, .9, 0, .97);
+  sack(-1.77, -6.04, .9, 0, .97);
   for (let j = 0; j < 2; j++) pile(-2.83 + j * .12, .007, -3.41 + j * .65, 5, 2, .92, false, -.47);
   obstacle(-2.77, -3.09, .685, 1.15, .46);
 
@@ -457,15 +467,24 @@ export function makeFactory(T, renderer, scene, SKUS) {
   const mailer = mesh(packet, M.purple, 0, 0, 0, .467, .071, .361, wrap, Math.PI / 2);
   const sticker = mesh(cube, M.barcode, 0, .039, .072, .112, .004, .084, wrap);
 
-  function wrapParcel(phase) {
+  function wrapParcel(phase, worker) {
     const f = Math.min(1, Math.max(0, (phase - .13) * 1.72));
     jeans.visible = f < .97;
     mailer.visible = f > .02;
     sticker.visible = phase > .72;
     mailer.scale.x = .467 * f;
     mailer.position.z = (1 - f) * .235;
-    wrap.position.z = -7.943 + .27 * Math.max(0, (phase - .76) / .24);
-    wrap.position.x = -2.248 - .064 * Math.sin(phase * Math.PI);
+    // Near the tape, fold in hand instead of reaching across empty space.
+    const p = worker?.position;
+    if (p && Math.hypot(p.x + 2.248, p.z - packing.z) > .79) {
+      const face = worker.rotation.y;
+      wrap.position.set(p.x + .53 * Math.sin(face), .865, p.z + .53 * Math.cos(face));
+      wrap.rotation.y = face - Math.PI / 2;
+    } else {
+      wrap.rotation.y = 0;
+      wrap.position.set(-2.248 - .064 * Math.sin(phase * Math.PI), .844,
+        packing.z + .27 * Math.max(0, (phase - .76) / .24));
+    }
     wrap.scale.y = .96 - .16 * Math.sin(phase * Math.PI);
   }
   wrapParcel(0);
@@ -506,13 +525,13 @@ export function makeFactory(T, renderer, scene, SKUS) {
   carton(-2.31, -1.55, 3);
   carton(-2.28, -2.15, 2);
   for (const [x, z, s, k] of [
-      [-2.01, -3.62, .87, 1],
+      [-1.90, -3.62, .87, 1],
       [-1.64, -4.53, .99, 3],
       [-2.45, -4.55, .92, 5],
       [-8.22, -.83, .84, 1],
-      [-6.67, -3.36, .87, 2],
-      [-6.75, -5.41, .93, 0],
-      [-2.71, -9.9, .91, 5]
+      [-6.48, -3.14, .87, 2],
+      [-6.52, -5.36, .93, 0],
+      [-2.78, -10.48, .8, 5]
     ]) sack(x, z, s, k);
   box(-4.94, .265, -10.283, 2.05, .38, .821, M.leather, true);
   const cushion = profile([
@@ -537,39 +556,30 @@ export function makeFactory(T, renderer, scene, SKUS) {
   box(-1.52, 1.02, -10.38, .54, 2.04, .49, M.desk, true);
   for (let j = 0; j < 13; j++) box(-1.52, 1.87 - j * .032, -10.12, .459, .017, .035, M.metal);
   plant(-6.353, 0, -10.163, 2.7);
-  // Offices on the other side of the corridor.
-  for (const x of [-8.20, -5.78])
-    for (const z of [7.25, 10.19]) officeDesk(x, z, 0, false, 1.32);
-  for (const z of [7.25, 10.19]) officeDesk(-3.05, z, 0, true);
-  targets.push({
-    type: 'hire',
-    office: 1,
-    x: -6.6,
-    z: 5.82,
-    name: '一号办公室'
-  }, {
-    type: 'hire',
-    office: 2,
-    x: -3,
-    z: 5.82,
-    name: '二号办公室'
-  }, {
-    type: 'office',
-    x: -6.9,
-    z: 12.6,
-    name: '经营中心'
-  }, {
-    type: 'food',
-    x: -3.5,
-    z: 12.8,
-    name: '补能站'
-  });
-  table(-7.3, 13.5, 2, .8);
-  monitor(-7.3, 13.5, Math.PI);
-  table(-3.3, 13.6, 2, .8);
-  for (let i = 0; i < 4; i++) pipe(-4 + i * .34, .91, 13.6, .13, .18, M.paper);
-  plaque('03', '经营中心', 'OPERATIONS', -7, 2.3, 14.48, 1.82, Math.PI);
-  plaque('04', '补能站', 'CAFÉ', -3, 2.3, 14.48, 1.82, Math.PI);
+  // The glass-front offices are next to the studio. Keep a clear visitor aisle.
+  for (const x of [-12.18, -9.82])
+    for (const z of [-2.45, -5.32]) officeDesk(x, z, Math.PI, false, 1.31);
+  for (const z of [-2.45, -5.32]) officeDesk(-16.03, z, Math.PI, true, 1.38);
+  for (const [x, n] of [[-11, 1], [-15, 2]]) {
+    targets.push({type: 'hire', office: n, x, z: -.96, name: n + ' 号雇佣台'});
+    for (const side of [-1, 1]) box(x + side * .82, .007, -.65, .04, .007, 1.38, M.tape);
+    box(x, .007, -1.34, 1.68, .007, .04, M.tape);
+    plaque('0' + n, n === 1 ? '招聘 · 普通员工' : '招聘 · 老师傅', x, 2.94, -.11, 1.95, Math.PI);
+  }
+  targets.push({type: 'office', x: -11, z: -8.58, name: '经营中心'},
+    {type: 'food', x: -15, z: -8.58, name: '补能站'});
+  table(-11, -9.44, 2, .8);
+  monitor(-11, -9.44, 0);
+  table(-15, -9.44, 2, .8);
+  for (let i = 0; i < 4; i++) pipe(-15.53 + i * .34, .91, -9.44, .13, .18, M.paper);
+  plaque('01', '经营中心', 'OPERATIONS', -11, 2.3, -10.54, 1.82);
+  plaque('02', '补能站', 'CAFÉ', -15, 2.3, -10.54, 1.82);
+  // Water cooler and recycling bin outside the glass divider.
+  box(-12.93, .472, .35, .40, .944, .41, M.desk, true);
+  pipe(-12.93, 1.142, .35, .28, .395, M.blue);
+  box(-12.93, .71, .565, .34, .21, .025, M.black);
+  box(-13.47, .249, .32, .43, .5, .42, M.blue, true);
+  plant(-16.49, 0, .42, 2.3);
   for (const [x, z, s, k, h] of [
       [-8.13, .84, .9, 1, 1.14],
       [-7.22, .74, .83, 2, 1.22],
@@ -590,8 +600,8 @@ export function makeFactory(T, renderer, scene, SKUS) {
   pallet(6.18, 1.92, 5);
   pallet(6.24, 3.08, 3);
   carton(-.57, 4.43, 2);
-  for (let i = 0; i < 70; i++) {
-    const x = -8.62 + i * .25;
+  for (let i = 0; i < 102; i++) {
+    const x = -16.62 + i * .25;
     box(x, .007, 1.967, .25, .007, .066, M.tape);
     batch(cube, M.black, x, .012, 1.967, .094, .004, .082, .46);
   }
@@ -685,39 +695,45 @@ export function makeFactory(T, renderer, scene, SKUS) {
       [2.58, -5.64, 1, 4, 1.2],
       [5.62, -5.5, .91, 5, 1.15],
       [4.84, -7.91, .86, 2, .85],
-      [.16, -9.96, .94, 0, .72],
-      [6.83, -9.91, 1.18, 3, 1]
+      [.61, -10.38, .94, 0, .72],
+      [6.28, -9.91, 1.18, 3, 1]
     ]) sack(x, z, s, k, h);
   for (let i = 0; i < 2; i++) carton(.37 + i * .714, -5.61, 2 + i);
   rackBatch = false;
-  // Production floor and shipping
-  for (const x of [1.2, 6.6])
-    for (const z of [8, 11.5]) {
-      table(x, z, 2.4, 1);
-      for (let j = 0; j < 3; j++) pile(x - .8 + j * .8, .818, z, 4, j);
-      for (const a of [-1, 1]) box(x + a * 1.2, 1.45, z, .06, 1.45, .06, M.metal);
-      box(x, 2.1, z, 2.4, .06, .12, M.metal);
-      box(x, 2.02, z, 1.7, .035, .15, M.light);
+  // The workshop is straight across from the studio. The central aisle leads to equipment.
+  for (const x of [-14.74, -11.8, -8.37, -2.76])
+    for (const z of [8.35, 11.5]) {
+      table(x, z, 2.27, .97);
+      pile(x - .76, .818, z, 4, 2);
+      pile(x + .81, .818, z, 3, 1);
+      // Industrial sewing head, thread cones, needle plate and task lamp.
+      box(x, .82, z, .74, .022, .33, M.silver);
+      box(x + .24, .995, z, .16, .344, .239, M.desk);
+      box(x, 1.152, z, .65, .156, .235, M.desk);
+      box(x - .24, 1.029, z, .122, .221, .175, M.desk);
+      pipe(x - .24, .879, z, .012, .09, M.silver);
+      pipe(x + .344, 1.122, z, .159, .055, M.metal, 'x');
+      for (const a of [-1,1]) {
+        pipe(x + a * .091, 1.312, z, .065, .165, a < 0 ? M.indigo : M.tape);
+        box(x + a * 1.12, 1.45, z, .053, 1.20, .053, M.metal);
+      }
+      box(x, 2.07, z, 2.3, .033, .14, M.metal);
+      box(x, 2.04, z, 1.87, .024, .103, M.light);
     }
-  targets.push({
-    type: 'upgrade',
-    x: 4,
-    z: 8.5,
-    name: '设备升级区'
-  }, {
-    type: 'shipping',
-    x: 4,
-    z: 12.8,
-    name: '物流发货区'
-  }, {
-    type: 'vehicle',
-    x: 7.7,
-    z: 13.9,
-    name: '厂区车辆'
-  });
-  plaque('05', '设备升级', 'EQUIPMENT', 1.2, 1.87, 7.58, 1.42, Math.PI);
-  plaque('06', '国际物流', 'DISPATCH', 4, 2.44, 14.44, 1.85, Math.PI);
+  targets.push({type: 'upgrade', x: -5.375, z: 8.5, name: '设备升级区'},
+    {type: 'shipping', x: 4, z: 12.8, name: '物流发货区'},
+    {type: 'vehicle', x: 7.7, z: 13.9, name: '厂区车辆'});
+  plaque('03', '设备升级', 'EQUIPMENT', -8.37, 1.88, 7.9, 1.46, Math.PI);
+  plaque('04', '物流发货', 'DISPATCH', 4, 2.44, 14.44, 1.85, Math.PI);
   for (let i = 0; i < 3; i++) carton(1 + i * .8, 14.25, 2);
+  for (const x of [1.06, 6.89]) {
+    for (const z of [8.26, 10.78]) {
+      pallet(x, z, 2);
+      for (let j = -1; j <= 1; j+=2) box(x + .27*j, .64, z, .501, .60, .82, M.paper);
+    }
+    table(x, 6.51, 2.11, .92);
+    pile(x, .818, 6.51, 5, 1, .94, true);
+  }
   pallet(8, 12.8);
   flush();
   const renderFloor = floorSurface(T, renderer, scene, tex, rnd, obs, contact);

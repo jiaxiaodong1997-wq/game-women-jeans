@@ -47,11 +47,17 @@ small{font-size:11px;line-height:1.2}
 #stick{pointer-events:auto;bottom:5px;left:7px;width:calc(var(--size)*2.17);aspect-ratio:1;border:2px solid #fff8;border-radius:50%;touch-action:none;background:#10253255;box-shadow:inset 0 2px 12px #0e233d33}
 #stick svg{width:100%;height:100%;stroke:#fffe;stroke-width:2.5}
 #knob{pointer-events:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:41%;aspect-ratio:1;border:2px solid #fff9;border-radius:50%;background:linear-gradient(145deg,#fffffff5,#d2e1e3ac);box-shadow:0 3px 10px #0004}
-.objective{bottom:0;left:50%;transform:translateX(-50%);max-width:42%;gap:11px;padding:9px 11px;line-height:1.4}
+.objective{bottom:0;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 528px);gap:10px;padding:9px 11px;line-height:1.4}
 #hint{font-size:14px}
 #compass{border-radius:50%;border:1px solid #efc17877;background:#ffce7517;flex-shrink:0;padding:5px}
 #needle{stroke:none;fill:var(--gold);width:22px;height:22px}
-#guide{border-radius:9px;color:#22262b;font-weight:800;background:var(--gold);height:36px;padding:0 12px;white-space:nowrap}
+.travel{display:flex;gap:6px;flex:none}
+.travel button{border-radius:9px;color:#22262b;font-weight:800;background:var(--gold);height:39px;padding:0 12px;white-space:nowrap}
+.travel #auto{display:flex;gap:4px;align-items:center;justify-content:center;background:var(--mint);color:#0a3027}
+#auto svg{width:13px;height:13px;fill:currentColor;stroke:none}
+#auto rect,#auto[aria-pressed=true] path{display:none}
+#auto[aria-pressed=true] rect{display:block}
+.travel #auto[aria-pressed=true]{background:#ffa591;color:#451b14}
 .controls{gap:10px;bottom:0;right:0;align-items:flex-end}
 .actions{display:grid;grid-template-columns:repeat(3,var(--size));gap:var(--gap)}
 .actions button,.context button{box-shadow:0 3px 9px #0820394d,inset 0 1px #ffffff1c;aspect-ratio:1;border:1px solid #ffffff69;border-radius:50%;background:#152937d4;width:var(--size);height:var(--size)}
@@ -109,8 +115,8 @@ small{font-size:11px;line-height:1.2}
  small,#held,#summary,#day,#next{font-size:10px}
  .actions svg{width:17px;height:17px}
  .controls{gap:6px}
- .objective{gap:7px;padding:6px 8px;max-width:38%}
- #hint{font-size:12px}#guide{font-size:11px;height:32px;padding:0 9px}
+ .objective{gap:7px;padding:6px 8px;max-width:calc(100% - 436px)}
+ #hint{font-size:12px}.travel button{font-size:12px;height:36px;padding:0 9px}
  #compass{padding:4px}#needle{width:18px;height:18px}
  .toast{font-size:12px;top:21%;padding:8px 13px}
  .toast.gold{font-size:14px}
@@ -118,22 +124,134 @@ small{font-size:11px;line-height:1.2}
 @media(max-height:340px),(max-width:699px){
  :root{--size:40px;--pad:6px;--gap:4px}
  .left{min-width:146px}.right{min-width:114px}
- .objective{max-width:35%;left:46%}
+ .objective{max-width:calc(100% - 326px);left:45%}
  .tools button{height:36px}
  .tools svg,.actions svg{height:15px;width:15px}
- #guide{padding:0 6px}
+ .travel{gap:4px}.travel button{padding:0 6px}
  #event{display:none}
  .bar{margin-block:3px}
  .context #pack{width:46px;height:46px}
  .context #pack svg{width:18px;height:18px}
 }
+@media(max-width:625px) and (orientation:landscape){
+ .objective{left:calc(50% - 40px);max-width:calc(100% - 300px);padding:5px 6px}
+ .travel{flex-direction:column}
+ .travel button{height:31px}
+}
 @media(orientation:portrait){
  :root{--size:46px;--pad:10px}
  .objective{bottom:126px;max-width:90%;left:50%;width:max-content}
  .toast{top:26%}
- .context{position:absolute;bottom:110px;right:0}
- .controls:has(#pack:not([hidden])) .context{position:static}
+ .context{position:static}
  #stick{left:0;width:92px}
 }
 @media(max-width:365px) and (orientation:portrait){:root{--size:40px;--pad:6px}#stick{width:77px}}
 
+
+/* Campaign HUD. Keep the task and the picking slip clear of the joystick. */
+.left{width:205px}
+.right{width:200px}
+#rank{color:var(--mint);font-size:12px}
+#next{font-size:10px}
+#offline{display:flex;align-items:center;gap:6px;justify-content:center;margin-top:6px;width:100%;height:34px;font-weight:700;font-size:12px;border-radius:11px;border:1px solid var(--edge);background:var(--ink)}
+#offline svg,.questHead svg{width:15px;height:15px}
+#offline b{border-radius:5px;padding:1px 7px;background:#ffffff20;color:#e7edf0}
+#offline[aria-pressed=true]{background:#124738eb;border-color:#85ebc38f}
+#offline[aria-pressed=true] b{color:#0a3027;background:var(--mint)}
+.quest{margin-bottom:7px;border-color:#ffcf787d;padding:10px 12px;background:linear-gradient(125deg,#283642fa,#102332ef)}
+#quests{display:block;text-align:left;width:100%}
+#quests strong,#missionTip{display:block}
+#quests strong{margin-top:5px;font-size:16px}
+#missionTip{color:#deecf0;font-size:12px;margin-top:2px;line-height:1.4}
+.questHead,#step{color:var(--gold);font-size:11px;font-weight:750}
+.questHead{display:flex;align-items:center;gap:5px;letter-spacing:1px}
+.questFoot{display:flex;gap:5px;margin-top:7px}
+.questFoot button{border:1px solid #ffffff1e;background:#ffffff15;height:32px;border-radius:8px;font-weight:800;flex:1;color:#feebbf;white-space:nowrap;font-size:12px}
+.questFoot #claim{background:linear-gradient(#ffdf94,#ffbe55);color:#3d250f;flex:1.5;box-shadow:0 2px 8px #ffcb662a}
+#intro,#celebrate{position:absolute;left:50%;transform:translateX(-50%);border:1px solid #eab86d8a;box-shadow:0 14px 45px #01172459;background:linear-gradient(135deg,#203d4af7,#0a1826fc);border-radius:17px;padding:18px;z-index:5}
+#intro{top:12%;width:min(370px,calc(100% - 465px));border-top:3px solid var(--gold)}
+#intro strong{font-size:20px;letter-spacing:.45px;display:block;margin-top:6px}
+.storyline{color:var(--gold);letter-spacing:1.5px;font-size:11px;font-weight:800}
+#intro p{line-height:1.65;margin:6px 0;color:#d4e4ea}
+#intro .firstTip{color:var(--mint);font-weight:700}
+#intro button{padding:9px 14px;background:#ffffff14;border-radius:8px;margin:6px 6px 0 0;font-weight:700}
+#intro #firstRoute,.card button.prize{background:var(--gold);color:#122431}
+#intro[hidden]{display:none}
+#celebrate{pointer-events:none;z-index:15;top:11%;display:flex;align-items:center;gap:12px;border-color:#ffc663;color:#fff6dd;padding:11px 16px;max-width:92%}
+#celebrate strong{display:block;font-size:16px}
+#celebrate small{display:block;color:var(--gold);margin-top:4px;font-weight:bold}
+.awardStamp{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#ffc452;color:#854605;font-size:21px;box-shadow:inset 0 0 0 3px #ffe4a0;flex:none}
+#confetti{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:14}
+#confetti i{position:absolute;top:70%;display:block;will-change:transform,opacity}
+#confetti .poppers{font-style:normal;font-size:48px}
+#hud:has(~ #celebrate:not([hidden])) ~ #toast,#celebrate:not([hidden]) ~ #coins{opacity:0;animation:none}
+#modal{overscroll-behavior:contain}
+#body{scrollbar-width:thin}
+#body h3{font-size:15px;color:var(--gold);margin:13px 0 7px}
+#body p{line-height:1.65;margin:7px 0}
+#body details{padding:9px 11px;background:#ffffff09;border:1px solid #ffffff1a;border-radius:9px;margin:5px 0;color:#d0dee4}
+#body details.current{background:#29423e;border-color:#78e2bca1}
+#body summary{cursor:pointer;font-weight:750;color:var(--paper)}
+#body details b{color:var(--mint)}
+#body .story{background:linear-gradient(115deg,#384859,#20343d);border-color:#ffc86855}
+#body .story h4{font-size:16px}
+#body .story p{color:#eef6f6}
+#body .paths{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#body .bonus{color:var(--gold);font-weight:750}
+#body .complete{color:var(--mint)}
+#body .muted{font-size:12px}
+@media(max-height:510px),(max-width:830px){
+ .left{width:174px}.right{width:166px}
+ .quest{padding:6px 9px;margin-bottom:5px}
+ #quests strong{font-size:13px;margin-top:2px}
+ .questHead,#step,#missionTip{font-size:10px}
+ .questHead svg{width:12px;height:12px}
+ .questFoot{margin-top:5px}.questFoot button{height:28px;font-size:11px}
+ #rank{font-size:11px}#next{font-size:9px}
+ #offline{height:28px;margin-top:4px;font-size:11px}
+ #intro{width:min(310px,calc(100% - 375px));padding:12px;top:7%}
+ #intro strong{font-size:16px}
+ #intro p,#intro button{font-size:12px;line-height:1.42}
+ #intro button{padding:8px 10px;margin-top:3px}
+ #event{display:none}
+}
+@media(max-height:365px),(max-width:699px){
+ .left{width:158px}.right{width:148px}
+ .quest{padding:5px 7px;margin-bottom:4px}
+ #rank{font-size:10px}.status .line{gap:2px}
+ #quests strong{font-size:12px}#missionTip{line-height:1.15}
+ .orderrow{line-height:1.36;font-size:11px}
+ .order{padding:5px 8px}
+ #intro{width:min(288px,calc(100% - 341px));padding:9px}
+ #intro p,#intro button{font-size:11px}
+ #intro strong{font-size:14px}
+ #celebrate{width:max-content;padding:8px 11px}
+ #celebrate strong{font-size:13px}
+}
+@media(max-height:339px) and (orientation:landscape){
+ #offline{height:26px}#stick{width:80px}
+ #missionTip{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+ .questFoot{margin-top:2px}
+ .tools button{height:32px}
+}
+@media(orientation:portrait){
+ .right{width:min(44vw,207px);min-width:0}
+ .left{width:min(48vw,207px);min-width:0}
+ #intro{width:min(90%,350px);top:34%}
+ .objective{max-width:98%}
+ #celebrate{width:max-content;top:34%}
+ #toast{top:37%}
+}
+@media(max-width:359px) and (orientation:portrait){
+ .left{width:48vw}.right{width:46vw}
+ .brand{letter-spacing:0}
+ .status{padding-inline:6px}
+ #intro{top:35%}
+}
+@media(max-height:600px) and (orientation:portrait){
+ #intro{top:36%;padding:7px}#intro p{margin:3px}
+ .storyline{display:none}
+}
+.head #modalClaim{margin-left:auto;margin-right:10px;background:var(--gold);color:#21303b;font-weight:800}
+@media(max-width:359px){.head{padding:9px;font-size:13px}.head button{padding-inline:5px}}
+@media(orientation:portrait) and (min-height:601px){#intro{top:max(225px,34%)}}

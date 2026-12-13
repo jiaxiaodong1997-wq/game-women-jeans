@@ -300,7 +300,7 @@ export function surfaces(T, renderer, scene, tex, mat, rnd) {
       program.fragmentShader = 'varying vec3 wallPos;\n' + program.fragmentShader.replace(
         '#include <opaque_fragment>', `
         float sky = 1.0-smoothstep(0.,5.6,min(wallPos.z+11.,15.-wallPos.z));
-        float edge = min(9.-abs(wallPos.x),min(abs(wallPos.z),abs(5.-wallPos.z)));
+        float edge = min(13.-abs(wallPos.x+4.),min(abs(wallPos.z),abs(5.-wallPos.z)));
         float light = (.69+.63*sky+.105*cos(wallPos.x*1.7+wallPos.z*.56))*mix(.73,1.,smoothstep(0.,.62,edge));
         outgoingLight*=vec3(light,light+.012,light+.026);
         #include <opaque_fragment>`);
@@ -351,13 +351,15 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
     }
   });
   tile.wrapS = tile.wrapT = T.RepeatWrapping;
-  const ao = tex(576, 832, (c, w, h) => {
+  const ao = tex(832, 832, (c, w, h) => {
     c.fillStyle = '#d7d7d7';
     c.fillRect(0, 0, w, h);
-    c.translate(288, 352);
+    c.translate(544, 352);
     c.scale(32, 32);
     for (let [x, z, r, l] of [
         [-4.9, -10, 6, 1],
+        [-13, -10, 5, .82],
+        [-13, 14, 5, .68],
         [4, -10.5, 8, 1],
         [4, 14, 7, .6],
         [-6, 14, 6, .65],
@@ -431,7 +433,7 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
         vec3 V=normalize(cameraPosition-pos);
         vec2 uv=pos.xz/2.48;
         vec3 clay=texture2D(tile,uv).rgb;
-        float light=texture2D(shade,vec2(.5+pos.x/18.,(15.-pos.z)/26.)).r;
+        float light=texture2D(shade,vec2((17.+pos.x)/26.,(15.-pos.z)/26.)).r;
         vec2 sampleUV=ref.xy/max(.001,ref.w)*.5+.5;
         vec2 warp=vec2(sin(pos.z*119.0)*.00067, sin(pos.x*76.)*.00084)+(clay.rg-vec2(.45,.29))*.035;
         vec3 r=texture2D(mirror,sampleUV+warp,1.6).rgb;
@@ -443,9 +445,9 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
         #include <colorspace_fragment>
       }`
   });
-  const floor = new T.Mesh(new T.PlaneGeometry(18, 26), fm);
+  const floor = new T.Mesh(new T.PlaneGeometry(26, 26), fm);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.z = 2;
+  floor.position.set(-4, 0, 2);
   scene.add(floor);
   if (renderer.software) return camera => renderer.render(scene, camera);
   const last = new T.Vector3(1e3, 0, 0),

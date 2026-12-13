@@ -126,9 +126,9 @@ export function softwareRenderer(T) {
             ty = 1 - (V0 * w + V1 * u + V2 * v) / iz;
           let k;
           if (ground) {
-            const px = tx * 18 - 9,
+            const px = tx * 26 - 17,
               pz = ty * 26 - 11;
-            const ambient = shade[4 * ((ty * 832 | 0) * 576 + (tx * 576 | 0))] / 255;
+            const ambient = shade[4 * ((ty * 832 | 0) * 832 + (tx * 832 | 0))] / 255;
             let X = px / 2.48,
               Z = pz / 2.48;
             k = ((X - Math.floor(X)) * tw | 0) + tw * ((Z - Math.floor(Z)) * th | 0);

@@ -5,6 +5,18 @@ export const bay = Object.freeze({
   x: 3.9,
   z: -0.85
 });
+// The tape, walking destination and manual interaction share one work area.
+export const packing = Object.freeze({
+  left: -4.16,
+  right: -1.28,
+  back: -9.54,
+  front: -6.12,
+  x: -2.86,
+  z: -7.94
+});
+export function inPackingArea({x, z}) {
+  return x >= packing.left && x <= packing.right && z >= packing.back && z <= packing.front;
+}
 export function inWarehouse({
   x,
   z
@@ -55,6 +67,26 @@ export function restoreOrder(old, skus) {
 export const remaining = (o, k) => (o.need[k] || 0) - (o.picked[k] || 0);
 export const missing = o => Object.keys(o.need).filter(k => remaining(o, k) > 0);
 export const surplus = (s, k) => Math.max(0, s.inventory[k] - remaining(s.order, k));
+
+// Derive the next step from the live order so a saved or partly packed order
+// can start automation anywhere. Exhaust usable stock before asking for more.
+export function nextJob({order, inventory}, pos) {
+  if (missing(order).some(k => inventory[k] > 0)) {
+    return inWarehouse(pos) ? 'pick' : 'warehouse';
+  }
+  if (Object.values(order.ready).some(n => n > 0)) {
+    return inPackingArea(pos) ? 'pack' : 'station';
+  }
+  return 'shortage';
+}
+
+export function packOne(order) {
+  const k = Object.keys(order.ready).find(k => order.ready[k] > 0);
+  if (!k) return null;
+  order.ready[k]--;
+  order.packed[k]++;
+  return k;
+}
 
 export function collectOne({
   order: o,

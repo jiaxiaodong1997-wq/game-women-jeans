@@ -399,7 +399,8 @@ export function people(T, scene, world) {
 
   function pose(a, mode, dt = 0) {
     const walking = mode === 'walk',
-      sit = ['sit', 'pack', 'type'].includes(mode),
+      sit = mode === 'sit' || mode === 'type',
+      packing = mode === 'pack',
       reach = mode === 'pick',
       work = mode === 'pack' || mode === 'type';
     a.phase += dt * (walking ? 9 : reach ? 13 : work ? 8 : 2.5);
@@ -407,8 +408,9 @@ export function people(T, scene, world) {
       t = Math.sin(p);
     a.g.position.y = sit ? -.313 : walking ? Math.abs(Math.sin(p)) * .025 : .002 * t;
     a.g.rotation.set(0, 0, 0);
-    a.body.rotation.set(reach ? .099 : work ? .156 : 0, walking ? t * .072 : 0, walking ? .013 * t : 0);
+    a.body.rotation.set(packing ? .39 + .04 * t : reach ? .099 : work ? .156 : 0, walking ? t * .072 : 0, walking ? .013 * t : 0);
     a.body.position.z = -Math.sin(a.body.rotation.x) * .87;
+    a.body.position.y = .87 * (1 - Math.cos(a.body.rotation.x));
     a.head.rotation.set(reach ? .22 : work ? .15 : .01 * t, walking ? -.066 * t : .045 * Math.cos(p * .5), 0);
     if (a.tail) a.tail.rotation.set((walking ? .19 : .045) + Math.cos(2 * p) * (walking ? .12 : .028), 0, walking ? .165
       * t : .035 * t);
@@ -418,8 +420,8 @@ export function people(T, scene, world) {
         s
       }
       of a.legs) {
-      hip.rotation.x = sit ? -1.5 : walking ? t * .5 * s - .08 : -.025;
-      knee.rotation.x = sit ? 1.52 : walking ? .13 + .63 * Math.max(0, -s * Math.cos(p)) : .044;
+      hip.rotation.x = sit ? -1.5 : packing ? -.1 : walking ? t * .5 * s - .08 : -.025;
+      knee.rotation.x = sit ? 1.52 : packing ? .20 : walking ? .13 + .63 * Math.max(0, -s * Math.cos(p)) : .044;
     }
     for (const {
         shoulder,
@@ -430,7 +432,12 @@ export function people(T, scene, world) {
       shoulder.rotation.z = s * .119;
       shoulder.rotation.x = walking ? -.405 * t * s : -.04 + t * .031;
       elbow.rotation.x = walking ? -.28 : -.13;
-      if (sit) {
+      if (packing) {
+        // Feet planted, lean at the waist and fold the mailer with both hands.
+        shoulder.rotation.z = -s * (.14 + .08 * t);
+        shoulder.rotation.x = -.88 + .13 * Math.sin(p + s);
+        elbow.rotation.x = -.46 - .14 * Math.sin(p + s);
+      } else if (sit) {
         shoulder.rotation.x = work ? -.92 + Math.sin(p + s) * .146 : -.62;
         elbow.rotation.x = work ? -.978 : -.43
       } else if (reach) {

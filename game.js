@@ -1,19 +1,28 @@
 import * as T from './vendor/three.module.min.js';
 import {
   makeFactory
-} from './factory.js?v=1.1.1';
+} from './factory.js?v=1.3.0';
 import {
   people
-} from './people.js';
+} from './people.js?v=1.3.0';
 import {
   bay,
   newOrder,
   restoreOrder,
   makePicker,
   inWarehouse,
+  inPackingArea,
+  nextJob,
+  packOne,
   surplus,
   missing
-} from './orders.js';
+} from './orders.js?v=1.3.0';
+import {
+  careerState, syncMissions, currentMission, unclaimed, claim, level, packTime, settleAway
+} from './career.js?v=1.3.0';
+import {
+  drawCareer, book, mapPanel, awayPanel, celebrate
+} from './guidebook.js?v=1.3.0';
 const $ = id => document.getElementById(id),
   clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   sum = o => Object.values(o).reduce((a, b) => a + b, 0),
@@ -70,6 +79,12 @@ const EQUIP = [
 function fresh() {
   return {
     cash: 0,
+    career: careerState(),
+    offline: false,
+    offlineStock: false,
+    offlineSeconds: 0,
+    introSeen: false,
+    effects: true,
     manual: 0,
     auto: 0,
     gross: 0,
@@ -130,9 +145,13 @@ S.order = restoreOrder(S.order, SKUS);
 const advancePicker = makePicker();
 const unreserved = () => SKUS.reduce((n, k) => n + surplus(S, k), 0);
 let discardSave = false;
+let sleeping = false;
+let previousLevel = level(S);
+let awayReport = settleAway(S, Date.now(), SKUS);
 
 function save() {
-  if (discardSave) return;
+  if (discardSave || sleeping) return;
+  checkGoals();
   S.saved = Date.now();
   try {
     const v = {
@@ -181,15 +200,6 @@ function autoBatch(n, wage = 18) {
   S.auto += count;
   return count
 }
-let offline = 0;
-const secs = clamp((Date.now() - S.saved) / 1000, 0, 14400);
-if (secs > 60 && !S.bankrupt && !S.broken) {
-  S.demand = Math.min(5000, S.demand + Math.floor(secs / 7) * (1 + S.platform));
-  const before = S.cash;
-  autoBatch(Math.floor(secs / 32 * S.staff.length) + Math.floor(secs / 12) * (S.equip.machine ? 3 : 0) + Math.floor(secs
-    / 15) * (S.equip.robot ? 4 : 0));
-  offline = S.cash - before
-}
 let toastTimer = 0,
   audio = null;
 
@@ -231,6 +241,35 @@ function coins(v) {
   tone(850, .08)
 }
 
+function victory(name, caption) {
+  celebrate(name, caption, () => {
+    tone(523, .13);
+    setTimeout(() => tone(659, .13), 110);
+    setTimeout(() => tone(784, .16), 220);
+  }, S.effects);
+}
+function checkGoals() {
+  const completed = syncMissions(S);
+  const upgraded = level(S) > previousLevel;
+  previousLevel = level(S);
+  for (const m of completed) {
+    victory('完成 · ' + m.name, (upgraded ? 'Lv.' + level(S) + '  ·  ' : '') + '可领 $' + m.cash/100 + ' ＋ ' + m.xp + ' 经验');
+  }
+  if (upgraded && !completed.length) toast('打包升级  ·  Lv.' + level(S) + (level(S) <= 26 ? '　获得打包加速' : ''), true);
+}
+function receive(id) {
+  const oldLevel = level(S);
+  const m = claim(S,id);
+  if (!m) return;
+  previousLevel = level(S);
+  const message = '领取 $' + m.cash/100 + ' ＋ ' + m.xp + ' 经验';
+  victory(message, level(S) > oldLevel ? '升级到 Lv.' + level(S) + (level(S)<=26 ? '  ·  打包提速' : '') : m.name + ' · 奖励已到账');
+  milestones();
+  save();
+  if (!$('modal').hidden) renderModal();
+  ui();
+}
+
 function milestones() {
   while (S.rank + 1 < RANKS.length && S.manual >= RANKS[S.rank + 1][0]) {
     S.rank++;
@@ -260,7 +299,7 @@ function initRenderer() {
   }
   return null;
 }
-const renderer = initRenderer() || (await import('./software.js')).softwareRenderer(T);
+const renderer = initRenderer() || (await import('./software.js?v=1.3.0')).softwareRenderer(T);
 renderer.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'high' ? 1.75 : 1.18));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = T.SRGBColorSpace;
@@ -278,7 +317,7 @@ sun.position.set(-4, 10, -7);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1536, 1536);
 Object.assign(sun.shadow.camera, {
-  left: -12,
+  left: -20,
   right: 12,
   top: 15,
   bottom: -15,
@@ -335,7 +374,7 @@ function addVisual(id) {
   upgradesVisual[id] = g;
   const add = (x, y, z, w, h, d, m) => mesh(cube, m, x, y, z, w, h, d, g);
   if (id === 'machine' || id === 'line' || id === 'robot') {
-    g.position.set(id === 'machine' ? 2.2 : id === 'line' ? 6.5 : 4, 0, id === 'robot' ? 10.3 : 6.6);
+    g.position.set(id === 'machine' ? -8.35 : id === 'line' ? -11.8 : -14.75, 0, id === 'robot' ? 10.3 : 6.6);
     add(0, .43, 0, 1.45, .85, .72, M.metal);
     add(0, .96, 0, 1.45, .17, .72, M.blue);
     add(0, 1.14, 0, .5, .23, .5, M.screen);
@@ -357,20 +396,20 @@ function addVisual(id) {
     g.position.set(4, 0, 14.0);
     add(0, .65, 0, 1.8, 1.3, .75, M.blue)
   } else if (id === 'ai') {
-    g.position.set(-7.3, .82, 13.5);
+    g.position.set(-11, .82, -9.44);
     add(.5, .22, 0, .34, .44, .25, M.blue)
   }
 }
 for (const k of Object.keys(S.equip))
   if (S.equip[k]) addVisual(k);
 const cell = .32,
-  OX = -8.8,
+  OX = -16.8,
   OZ = -10.8,
-  NX = Math.floor(17.6 / cell) + 1,
+  NX = Math.floor(25.6 / cell) + 1,
   NZ = Math.floor(25.6 / cell) + 1;
 
 function free(x, z, r = .24) {
-  return x > -8.74 && x < 8.74 && z > -10.74 && z < 14.74 && !obs.some(o => Math.abs(x - o.x) < o.w / 2 + r && Math.abs(
+  return x > -16.74 && x < 8.74 && z > -10.74 && z < 14.74 && !obs.some(o => Math.abs(x - o.x) < o.w / 2 + r && Math.abs(
     z - o.z) < o.d / 2 + r)
 }
 const nodes = [];
@@ -418,6 +457,8 @@ function route(x, z, tx, tz) {
     if (cur === end) {
       let out = [];
       for (let c = end; c !== start && c >= 0; c = came[c]) out.push(nodes[c]);
+      // Align an off-grid player before the first turn in a tight aisle.
+      if (Math.hypot(nodes[start].x - x, nodes[start].z - z) > .14) out.push(nodes[start]);
       return out.reverse()
     }
     if (closed[cur]) continue;
@@ -476,8 +517,11 @@ function setGoal(n, t, stage) {
 for (const e of S.staff.slice(0, 12)) staffSpawn(e);
 let action = '',
   actionTime = 0,
+  packDuration = .45,
   resting = false,
-  seated = false,
+  automatic = false,
+  recovering = false,
+  packingView = false,
   running = false,
   riding = false,
   nearest = null,
@@ -548,10 +592,11 @@ function updateStaff(dt) {
       }
     } else if (n.stage === 'toPack') {
       n.stage = 'pack';
+      a.carry.visible = false;
       n.timer = (2.0 / (1 + e.skill * .12)) / (S.equip.bench ? 1.35 : 1) / (e.role === '打包优先' ? 1.25 : 1);
       a.root.rotation.y = Math.PI / 2
     } else if (n.stage === 'pack') {
-      mode = 'pick';
+      mode = 'pack';
       n.timer -= dt;
       if (n.timer <= 0) {
         if (n.reserved) {
@@ -583,7 +628,9 @@ function proximity() {
   let pos = player.root.position,
     best = null,
     d = 1.20;
+  if (inPackingArea(pos)) return packTarget;
   for (const t of targets) {
+    if (t === packTarget) continue;
     let k = Math.hypot(pos.x - t.x, pos.z - t.z);
     if (k < d) {
       best = t;
@@ -594,11 +641,11 @@ function proximity() {
 }
 
 function canAct() {
-  return !S.bankrupt && !action && !resting
+  return !S.bankrupt && !action && !resting && !recovering
 }
 
 function use() {
-  if (!canAct() || seated) return;
+  if (!canAct()) return;
   if (riding) {
     riding = false;
     toast('已下车');
@@ -609,7 +656,7 @@ function use() {
     toast('靠近打包台、办公室或设备再互动');
     return
   }
-  if (t.type === 'pack') sit();
+  if (t.type === 'pack') pack();
   else if (t.type === 'hire') {
     hireOffice = t.office;
     openModal('hire')
@@ -628,29 +675,6 @@ function use() {
   }
 }
 
-function sit() {
-  if (action) return;
-  if (seated) {
-    seated = false;
-    guided = null;
-    holdPack = null;
-    toast('继续工作');
-    return
-  }
-  if (!canAct() || riding) return;
-  if (Math.hypot(player.root.position.x - packTarget.x, player.root.position.z - packTarget.z) > 1.4) {
-    toast('请先靠近木凳及打包台');
-    return
-  }
-  guided = null;
-  seated = true;
-  yaw = nearestAngle(viewYaw, -1.15);
-  pitch = .29;
-  riding = false;
-  player.root.position.set(packTarget.x, 0, packTarget.z);
-  player.root.rotation.y = Math.PI / 2;
-  toast('已坐下 · 点按或长按打包')
-}
 const finishedBags = new T.Group();
 scene.add(finishedBags);
 finishedBags.position.set(-1.818, .82, -7.492);
@@ -667,39 +691,45 @@ function updateFinishedBags() {
 }
 
 function pack() {
-  if (!seated || !canAct() || !$('modal').hidden) return;
-  const o = S.order,
-    k = Object.keys(o.ready).find(k => o.ready[k] > 0);
-  if (!k) {
-    holdPack = null;
-    toast('到仓库后会自动拣货');
-    return
-  }
+  const p = player.root.position;
+  if (!inPackingArea(p) || !canAct() || riding || !$('modal').hidden) return;
   if (S.energy < 2) {
     holdPack = null;
     toast('体力不足，先按摩或休息');
     return
   }
-  o.ready[k]--;
-  o.packed[k]++;
+  const o = S.order;
+  if (!packOne(o)) {
+    holdPack = null;
+    toast('到仓库后会自动拣货');
+    return
+  }
+  guided = null;
+  player.root.rotation.y = Math.atan2(-2.25 - p.x, packTarget.z - p.z);
+  if (!packingView) {
+    yaw = nearestAngle(viewYaw, player.root.rotation.y - Math.PI + .65);
+    pitch = .25;
+    packingView = true;
+  }
   credit(100);
   S.manual++;
   S.energy = clamp(S.energy - 1.4, 0, 100);
   action = 'pack';
-  actionTime = S.equip.bench ? .28 : .45;
+  actionTime = packDuration = packTime(S);
+  uiTick = 1;
   coins(100);
+  if (!sum(o.ready)) holdPack = null;
   if (Object.keys(o.need).every(k => o.packed[k] >= o.need[k])) {
-    holdPack = null;
     S.orders++;
     makeOrder();
-    toast('订单完成！新订单已生成')
+    toast(automatic ? '完成第 ' + S.orders + ' 单，继续下一单' : '订单完成！新订单已生成')
   }
   milestones();
   save()
 }
 
 function moveAction(k, d) {
-  if (!canAct() || seated || riding) return;
+  if (!canAct() || riding) return;
   if (k === 'jump') {
     S.jumps++;
     S.energy = clamp(S.energy - 2, 0, 100)
@@ -734,10 +764,8 @@ function food() {
 }
 
 function rest() {
-  if (seated) {
-    seated = false;
-    holdPack = null;
-  }
+  holdPack = null;
+  guided = null;
   if (resting) {
     resting = false;
     toast('休息结束');
@@ -803,10 +831,14 @@ function fire(id) {
   renderModal()
 }
 
+function expansionPrice() {
+  return Math.round(10000 * Math.pow(1.8, S.expansion))
+}
+
 function expand() {
-  let p = 10000 * Math.pow(1.8, S.expansion);
-  if (S.cash < Math.ceil(p)) return;
-  cost(Math.ceil(p));
+  const p = expansionPrice();
+  if (S.cash < p) return;
+  cost(p);
   S.expansion++;
   toast('扩张成功 · 工位 +6，订单容量提高', true);
   save();
@@ -932,6 +964,8 @@ function tick(dt) {
   milestones()
 }
 const CATS = [
+  ['quests', '主线任务'],
+  ['tutorial', '新手教程'],
   ['overview', '经营总览'],
   ['hire', '招聘'],
   ['staff', '员工'],
@@ -954,33 +988,38 @@ function card(title, desc, button = '') {
 
 function openModal(tab) {
   cancelInput();
+  dismissIntro();
   modalTab = tab;
+  $('body').scrollTop = 0;
   $('modal').hidden = false;
   renderModal()
 }
 
 function renderModal() {
+  checkGoals();
   const t = modalTab;
-  $('modalTitle').textContent = CATS.find(x => x[0] === t)?.[1] || '经营中心';
+  $('modalTitle').textContent = t === 'away' ? '离线结算' : CATS.find(x => x[0] === t)?.[1] || '经营中心';
   $('tabs').innerHTML = CATS.map(([k, n]) => '<button data-tab="' + k + '" class="' + (t === k ? 'sel' : '') + '">' + n
     + '</button>').join('');
   let b = '';
-  if (t === 'overview') {
+  if (t === 'quests' || t === 'tutorial') b = book(S,btn,card,t);
+  else if (t === 'away') b = awayPanel(S,awayReport,btn);
+  else if (t === 'overview') {
     b = '<div class="grid">' + [
         ['现金', money(S.cash)],
         ['累计收入', money(S.gross)],
         ['运营费用', money(S.expense)],
         ['净经营收益', money(S.gross - S.expense)],
-        ['亲手打包', S.manual + ' 件'],
-        ['自动打包', S.auto + ' 件'],
+        ['角色打包', S.manual + ' 件'],
+        ['员工与设备打包', S.auto + ' 件'],
         ['财富称号', wealth()],
         ['经营日', S.day],
         ['待处理自动订单', Math.floor(S.demand)],
         ['总库存', stock() + ' 件']
       ].map(([k, v]) => '<div class="metric"><span class="muted">' + k + '</span><br><b>' + v + '</b></div>').join('') +
       '</div><p>经营行情：' + S.event + ' · 员工 ' + S.staff.length + '/' + capacity() + ' · 手工每件 $1</p>';
-    b += card('扩张工厂 · ' + S.expansion + ' 级', '增加6个模拟工位、订单容量；12名员工以外采用后台统计。', btn('扩张 ' + money(Math.ceil(10000 * Math
-      .pow(1.8, S.expansion))), 'expand', S.cash < 10000 * Math.pow(1.8, S.expansion)));
+    b += card('离线挂机', '离开游戏后继续拣货、打包，回来结算。补货可在设置里单独开启。',btn(S.offline ? '关闭挂机' : '开启挂机','offline'));
+    b += card('扩张工厂 · ' + S.expansion + ' 级', '增加6个模拟工位、订单容量；12名员工以外采用后台统计。', btn('扩张 ' + money(expansionPrice()), 'expand', S.cash < expansionPrice()));
     if (S.broken) b += card('设备故障', '维修后员工及机器恢复', btn('维修 $15', 'repair', S.cash < 1500));
     if (S.bankrupt) b += card('工厂破产', '选择小额救助恢复运营，或重启工厂（成就及累计记录保留）', btn('救助 $50', 'rescue') + btn('重启', 'restart',
       false, 'danger'));
@@ -989,14 +1028,19 @@ function renderModal() {
     let here = proximity();
     let atOffice = here?.type === 'hire';
     if (atOffice) hireOffice = here.office;
-    b = card('一号雇佣办公室', '四个办公工位 · 普通员工', btn('查看', 'office1', !atOffice || here.office !== 1)) + card('二号雇佣办公室',
-      '两位老师傅 · 老练型员工', btn('查看', 'office2', !atOffice || here.office !== 2));
+    b = card('1 号雇佣台 · 普通员工', '4 个工位 · 每包工资 $0.18',
+      btn(atOffice && here.office===1 ? '已到达' : '带我去','route:1',atOffice && here.office===1)) +
+      card('2 号雇佣台 · 老师傅', '2 位老师傅 · 每包工资 $0.22',
+      btn(atOffice && here.office===2 ? '已到达' : '带我去','route:2',atOffice && here.office===2));
     b += card('当前招聘：' + (hireOffice === 1 ? '普通员工' : '老师傅'), '当前 ' + S.staff.length + '/' + capacity() +
       ' 人；员工在仓库自动拣货，随后直接打包。', btn('雇佣 ' + money(hirePrice()), 'hire', !atOffice || S.staff.length >= capacity() || S
         .cash < hirePrice() || S.bankrupt));
-    if (!atOffice) b += '<p>请关闭面板，亲自前往公共走廊另一侧的雇佣办公室，靠近门口后互动。</p>'
+    if (!atOffice) b += '<p>工作室出门右转，先到 1 号雇佣台，再到 2 号雇佣台。</p>';
+    if (S.staff.length >= capacity()) b += card('工位已满','扩厂后多 6 个工位。',btn('去扩厂','go:overview'));
+    if (S.cash < hirePrice()) b += '<p>当前现金 ' + money(S.cash) + '，还差 ' + money(hirePrice()-S.cash) + '。</p>';
+    for (const win of unclaimed(S)) b += card('✓ ' + win.name, '奖金 $' + win.cash/100 + ' · ' + win.xp + ' 经验', btn('领取奖励','claim:'+win.id,false,'prize'));
   } else if (t === 'staff') {
-    if (!S.staff.length) b = '<p>还没有员工。攒够 $30 后前往招聘办公室。</p>';
+    if (!S.staff.length) b = '<p>还没有员工。攒够 $30 后前往雇佣台。</p>';
     for (const e of S.staff) {
       b += card(e.name + ' · ' + e.role, '熟练度 ' + e.skill + ' ｜体力 ' + Math.round(e.energy) + ' ｜心情 ' + Math.round(e
           .mood) + ' ｜忠诚 ' + Math.round(e.loyalty) + ' ｜打包 ' + e.packed, btn('培训 $5', 'train:' + e.id, S.cash < 500) +
@@ -1022,36 +1066,54 @@ function renderModal() {
     for (const [n, r, p] of RANKS) b += card(r, n + ' 件 · 奖励 ' + money(p), n <= S.manual ? '✓ 已达成' : '');
     for (const [id, n, d, p] of ACH) b += card(n, d + ' · ' + money(p), S.ach[id] ? '✓ 已解锁' : '未解锁')
   } else if (t === 'map') {
-    b =
-      '<svg viewBox="0 0 360 300" style="width:100%;max-height:52vh;background:#26333a;border-radius:9px"><g stroke="#c0c6c6" stroke-width="2"><rect x="15" y="15" width="145" height="112" fill="#47616a"/><rect x="160" y="15" width="185" height="112" fill="#52685a"/><rect x="15" y="127" width="330" height="58" fill="#766e60"/><rect x="15" y="185" width="74" height="100" fill="#73634f"/><rect x="89" y="185" width="71" height="100" fill="#655c78"/><rect x="160" y="185" width="185" height="100" fill="#4b626e"/></g><g fill="white" font-size="12" text-anchor="middle"><text x="88" y="65">工作区 · 打包台</text><text x="250" y="65">仓库 · 自动拣货</text><text x="180" y="157">公共走廊</text><text x="52" y="223">一号招聘</text><text x="52" y="241">经营中心</text><text x="124" y="223">二号招聘</text><text x="124" y="241">补能站</text><text x="250" y="231">生产 / 发货</text></g><circle cx="'
-      + (15 + (player.root.position.x + 9) / 18 * 330) + '" cy="' + (15 + (player.root.position.z + 11) / 26 * 270) +
-      '" r="5" fill="#ffd46a" stroke="white"/></svg><p>黄点为当前位置。走进仓库即可自动拣齐整单，随后到工作区坐下打包。</p>'
+    b = mapPanel(player.root.position,btn);
   } else if (t === 'settings') {
-    b = card('画质', renderer.software ? '当前使用兼容模式，光影简化。高画质可提高分辨率。' : '普通画质使用缓存阴影。高画质提高画面和地面反射的分辨率。', btn(S.quality === 'high' ? '切换普通' : '切换高画质', 'quality'));
+    b = card('离线挂机', '关网页或切到后台后，按离开时长结算。角色每包约 3.5 秒，含走路和休息，升级可加速。员工和设备按批次结算。',btn(S.offline ? '关闭挂机' : '开启挂机','offline'));
+    b += card('离线自动补货', '只在离线挂机时生效。每缺一个款号，花 $6 补 30 件。关闭后，缺货会暂停本单。',btn(S.offlineStock ? '停止补货' : '允许补货','autoStock',!S.offline));
+    b += card('任务礼花', '完成任务和领奖时显示彩带。',btn(S.effects ? '关闭礼花' : '开启礼花','effects'));
+    b += card('画质', renderer.software ? '当前使用兼容模式，光影简化。高画质可提高分辨率。' : '普通画质使用缓存阴影。高画质提高画面和地面反射的分辨率。', btn(S.quality === 'high' ? '切换普通' : '切换高画质', 'quality'));
     b += card('音效', S.sound ? '已开启' : '已关闭', btn('切换', 'sound'));
     b += card('存档', '自动保存至本机浏览器；不跨设备同步。', btn('立即保存', 'save'));
     b += card('新游戏', '清除本机进度并重新开始。', btn('重置', 'reset', false, 'danger'))
   }
+  const prize = unclaimed(S)[0];
+  $('modalClaim').hidden = !prize || t === 'quests' || t === 'tutorial';
+  if (prize) $('modalClaim').textContent = '领取 $' + prize.cash / 100;
   $('body').innerHTML = b;
 }
 $('tabs').onclick = e => {
   if (e.target.dataset.tab) {
     modalTab = e.target.dataset.tab;
+    $('body').scrollTop = 0;
     renderModal()
   }
 };
+$('modalClaim').onclick = () => receive(unclaimed(S)[0]?.id);
 $('close').onclick = () => {
-  $('modal').hidden = true
+  $('modal').hidden = true;
+  ui()
 };
 $('body').onclick = e => {
   let cmd = e.target.dataset.cmd;
   if (!cmd) return;
   let [c, id] = cmd.split(':');
-  if (c === 'hire') hire();
-  else if (c === 'office1' || c === 'office2') {
-    hireOffice = +c.slice(-1);
-    renderModal()
-  } else if (c === 'expand') expand();
+  if (c === 'claim') receive(id);
+  else if (c === 'route') travelTo(id);
+  else if (c === 'go') {
+    if (id === 'play' || id === 'auto') {
+      $('modal').hidden = true;
+      if (id === 'auto' && !automatic) toggleAutomatic();
+      ui();
+    } else openModal(id);
+  } else if (c === 'offline') toggleOffline();
+  else if (c === 'autoStock' && S.offline) {
+    S.offlineStock = !S.offlineStock;
+    save();renderModal();
+  } else if (c === 'effects') {
+    S.effects = !S.effects;
+    save();renderModal();
+  } else if (c === 'hire') hire();
+  else if (c === 'expand') expand();
   else if (c === 'buy') buy(id);
   else if (c === 'stock') replenish(id);
   else if (c === 'ship') sendShipment();
@@ -1136,7 +1198,7 @@ $('body').onclick = e => {
   }
 };
 
-// Assistance goes to a room once, and never moves a stationary picker between styles.
+// One route per walk. Neither mode retargets a stationary picker between styles.
 let guided = null,
   holdPack = null,
   pickPose = 0,
@@ -1144,31 +1206,105 @@ let guided = null,
 const nearestAngle = (origin, target) => origin + Math.atan2(Math.sin(target - origin), Math.cos(target - origin));
 const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
+function dismissIntro() {
+  if (!$('intro').hidden) {
+    $('intro').hidden = true;
+    S.introSeen = true;
+  }
+}
+
+function toggleOffline() {
+  S.offline = !S.offline;
+  if (!S.offline) S.offlineStock = false;
+  save();
+  if (!$('modal').hidden) renderModal();
+  ui();
+  toast(S.offline ? '已开启离线挂机 · 回到游戏时结算' : '已关闭离线挂机');
+}
+
+function travelTo(id) {
+  const target = targets.find(t => id === 'shop' ? t.type === 'upgrade' : t.type === 'hire' && t.office === +id);
+  if (!target || S.bankrupt) return;
+  $('modal').hidden = true;
+  cancelInput();
+  resting = riding = false;
+  if (distance(player.root.position,target) <= 1.16) {
+    openModal(target.type === 'hire' ? 'hire' : 'equipment');
+    return;
+  }
+  startRoute(target);
+  ui();
+}
+
 function objective() {
-  const pos = player.root.position;
-  if (S.bankrupt || seated || resting || riding || action === 'massage') return null;
-  const left = missing(S.order);
-  if (left.some(k => S.inventory[k] > 0)) return inWarehouse(pos) ? null : bay;
-  if (sum(S.order.ready) > 0) return distance(pos, packTarget) > 1.14 ? packTarget : null;
+  if (S.bankrupt || resting || recovering || riding || action === 'massage') return null;
+  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade') return guided.target;
+  const job = nextJob(S, player.root.position);
+  if (job === 'warehouse') return bay;
+  // An existing walk ends by the parcel. A player anywhere inside the
+  // marked area can always start packing immediately, even mid-route.
+  if (job === 'station' || (job === 'pack' && guided?.target === packTarget)) return packTarget;
   return null;
+}
+
+function startRoute(target) {
+  const p = player.root.position;
+  const path = route(p.x, p.z, target.x, target.z);
+  if (!path.length) {
+    if (automatic) stopAutomatic('路线受阻，已停止自动');
+    else toast('请往过道挪一步再试');
+    return;
+  }
+  if (target === packTarget && free(target.x, target.z)) path.push(target);
+  guided = {path, target};
+  uiTick = 1;
 }
 
 function guide() {
   if (guided) {
     guided = null;
-    ui();
-    return
+    return;
   }
   const target = objective();
-  if (!target) return;
-  const p = player.root.position;
-  const path = route(p.x, p.z, target.x, target.z);
-  if (!path.length) return;
-  guided = {
-    path,
-    target
-  };
-  ui();
+  if (target) startRoute(target);
+}
+
+function stopAutomatic(message) {
+  if (!automatic) return;
+  automatic = recovering = false;
+  guided = holdPack = null;
+  uiTick = 1;
+  if (message) toast(message);
+}
+
+function toggleAutomatic() {
+  if (automatic) {
+    stopAutomatic('已切换为手动');
+    return;
+  }
+  if (S.bankrupt || !$('modal').hidden) return;
+  cancelInput();
+  resting = riding = false;
+  automatic = true;
+  toast('全自动已开启 · 操作摇杆可接管');
+}
+
+function advanceAutomatic() {
+  if (!automatic) return;
+  if (S.bankrupt || !$('modal').hidden) return stopAutomatic();
+  if (action) return;
+  const job = nextJob(S, player.root.position);
+  if (job === 'shortage') return stopAutomatic(missing(S.order).join('、') + ' 缺货，自动已停 · 经营 → 库存');
+  // A short standing break uses the regular rest rate and never buys food.
+  if (S.energy < 3 || (recovering && S.energy < 99.9)) {
+    recovering = true;
+    guided = null;
+    return;
+  }
+  recovering = false;
+  if (guided || job === 'pick') return;
+  if (job === 'pack') pack();
+  else startRoute(job === 'warehouse' ? bay : packTarget);
 }
 
 function waypoint(p) {
@@ -1180,13 +1316,18 @@ function waypoint(p) {
   const path = guided.path;
   while (path.length && distance(p, path[0]) < .05) path.shift();
   if (!path.length) {
+    const arrived = guided.target;
     guided = null;
+    if (arrived.type === 'hire' || arrived.type === 'upgrade') {
+      openModal(arrived.type === 'hire' ? 'hire' : 'equipment');
+    }
     return null
   }
   return path[0];
 }
 
 function cancelInput() {
+  stopAutomatic();
   guided = null;
   holdPack = null;
   keys.clear();
@@ -1197,16 +1338,16 @@ function cancelInput() {
 
 function autoPick(dt) {
   const pos = player.root.position;
-  const sku = advancePicker(S, pos, dt, !resting && !seated && !action && $('modal').hidden);
+  const sku = advancePicker(S, pos, dt, !resting && !recovering && !action && $('modal').hidden);
   pickPose = Math.max(0, pickPose - dt);
   if (!inWarehouse(pos)) pickPose = 0;
   if (!sku) return;
-  guided = null;
+  if (guided?.target === bay) guided = null;
   lastSku = sku;
   pickPose = .28;
   const complete = !missing(S.order).length;
   if (complete) {
-    toast('已拣齐 ' + sum(S.order.picked) + ' 件，直接去打包台');
+    toast('已拣齐 ' + sum(S.order.picked) + ' 件，' + (automatic ? '自动前往打包区' : '直接去打包台'));
     tone(880, .14);
   } else tone(366 + sum(S.order.picked) * 21, .045);
   save();
@@ -1245,6 +1386,7 @@ function joy(e) {
 }
 $('stick').onpointerdown = e => {
   if (jptr !== null) return;
+  stopAutomatic();
   guided = null;
   jptr = e.pointerId;
   $('stick').setPointerCapture(jptr);
@@ -1263,7 +1405,7 @@ for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) $('stick')
 canvas.onpointerdown = e => {
   if (lptr !== null) return;
   lptr = e.pointerId;
-  guided = null;
+  if (!automatic) guided = null;
   lx = e.clientX;
   ly = e.clientY;
   canvas.setPointerCapture(lptr);
@@ -1285,32 +1427,64 @@ addEventListener('keydown', e => {
     if (e.code === 'Escape') $('modal').hidden = true;
     return
   }
+  dismissIntro();
   keys.add(e.code);
+  if (['KeyW','KeyA','KeyS','KeyD','KeyE','KeyF','KeyG','Space'].includes(e.code)) stopAutomatic();
   if (!e.repeat && e.code === 'Space') {
     e.preventDefault();
     moveAction('jump', .68)
   }
-  if (!e.repeat && e.code === 'KeyE') {
-    if (seated) pack();
-    else use()
-  }
-  if (!e.repeat && e.code === 'KeyF') sit();
+  if (!e.repeat && e.code === 'KeyE') use();
+  if (!e.repeat && e.code === 'KeyF') pack();
   if (!e.repeat && e.code === 'KeyG') guide();
 });
 addEventListener('keyup', e => keys.delete(e.code));
-addEventListener('blur', () => {
+function sleepGame() {
+  if (sleeping) return;
   cancelInput();
-  save()
-});
-addEventListener('pagehide', save);
-document.addEventListener('visibilitychange', () => {
+  save();
+  sleeping = true;
+}
+function wakeGame() {
+  if (!sleeping || document.hidden) return;
+  sleeping = false;
   last = performance.now();
-  if (document.hidden) {
-    cancelInput();
-    save()
+  awayReport = settleAway(S, Date.now(), SKUS);
+  if (awayReport) {
+    milestones();
+    if (awayReport.seconds >= 5 || awayReport.packed) openModal('away');
+    else if (!$('modal').hidden) renderModal();
   }
+  ui();
+  save();
+}
+addEventListener('blur', () => {
+  if (document.hidden) sleepGame();
+  else {cancelInput();save()}
 });
+addEventListener('pagehide', sleepGame);
+addEventListener('pageshow', wakeGame);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) sleepGame();
+  else wakeGame();
+});
+document.addEventListener('pointerdown', e => {
+  if (!$('intro').hidden && !$('intro').contains(e.target)) dismissIntro();
+}, true);
+function questAction() {
+  const m = currentMission(S);
+  if (!m) openModal('quests');
+  else if (m.action === 'work') openModal('tutorial');
+  else if (m.action === 'hire') travelTo('1');
+  else openModal(m.action);
+}
 for (const [id, fn] of [
+    ['quests', () => openModal('quests')],
+    ['questAction', questAction],
+    ['claim', () => receive(unclaimed(S)[0]?.id)],
+    ['offline', toggleOffline],
+    ['firstRoute', () => {dismissIntro();guide()}],
+    ['skipIntro', dismissIntro],
     ['management', () => openModal('overview')],
     ['achievements', () => openModal('ach')],
     ['map', () => openModal('map')],
@@ -1329,16 +1503,20 @@ for (const [id, fn] of [
     ['rest', rest],
     ['food', food],
     ['guide', guide],
-    ['interact', () => seated ? sit() : use()]
+    ['auto', toggleAutomatic],
+    ['interact', use]
   ]) $(id).addEventListener('pointerdown', e => {
   e.preventDefault();
   if ($(id).disabled) return;
+  if (['jump', 'roll', 'massage', 'rest', 'food', 'interact', 'guide'].includes(id)) stopAutomatic();
   fn();
   ui()
 });
 $('pack').onpointerdown = e => {
   e.preventDefault();
-  if (!seated || holdPack !== null) return;
+  if (!inPackingArea(player.root.position) || $('pack').disabled || holdPack !== null) return;
+  stopAutomatic();
+  guided = null;
   $('pack').setPointerCapture(e.pointerId);
   holdPack = e.pointerId;
   pack();
@@ -1360,9 +1538,8 @@ let lastRows = '',
 
 function ui() {
   updateFinishedBags();
-  const o = S.order,
-    r = RANKS[S.rank],
-    next = RANKS[S.rank + 1];
+  checkGoals();
+  const o = S.order;
   const left = missing(o),
     held = sum(o.ready),
     picked = sum(o.picked),
@@ -1372,15 +1549,16 @@ function ui() {
     here = inWarehouse(pos),
     short = left.length && !left.some(k => S.inventory[k] > 0);
   $('cash').textContent = money(S.cash);
-  $('rank').textContent = r[1];
-  $('rankbar').style.width = (next ? clamp((S.manual - r[0]) / (next[0] - r[0]) * 100, 0, 100) : 100) + '%';
-  $('next').textContent = next ? S.manual + ' / ' + next[0] : 'MAX';
+  const lesson = short ? '缺货 · 经营里补货' : here && left.length ? '原地等拣齐' :
+    !left.length ? (inPackingArea(pos) ? (S.manual === 0 ? '点一下右下方打包' : S.manual === 1 ? '长按可连续打包' : '试试全自动') : '按带路去打包区') : '按带路 · 先进仓拣货';
+  drawCareer(S, lesson);
   $('energy').style.width = S.energy + '%';
   $('energy').style.background = S.energy < 16 ? '#ff8f77' : '#71dfb1';
   $('summary').textContent = Math.round(S.energy) + '%';
   $('day').textContent = '第 ' + S.day + ' 天';
   // Keep all four completed counts visible until the packing action is available.
-  const bagging = seated && held > 0;
+  const atBench = inPackingArea(pos) && !riding;
+  const bagging = atBench && held > 0;
   $('orderhead').textContent = (bagging ? '打包单' : '拣货单') + '  #' + String(S.orders + 1).padStart(2, '0');
   $('count').textContent = (bagging ? packed : picked) + ' / ' + total;
   const rows = Object.keys(o.need).map(k => {
@@ -1413,10 +1591,9 @@ function ui() {
     hint = left.join('、') + ' 缺货';
     sub = held ? '可先打包 ' + held + ' 件，或在经营里补货' : '经营 → 库存 → 补货'
   }
-  if (nearest?.type === 'pack') {
-    hint = held ? '坐下打包  ·  ' + held + ' 件' : '打包台  ·  先去仓库拣货';
-    sub = held ? '坐下后点按或长按打包' : sub;
-    button = '坐下';
+  if (atBench && held) {
+    hint = automatic ? '自动打包中' : '点按打包 · 长按连续打包';
+    sub = '已打包 ' + packed + ' 件  ·  待打包 ' + held + ' 件';
   } else if (nearest) {
     button = ({
       hire: '招聘',
@@ -1429,14 +1606,21 @@ function ui() {
     })[nearest.type] || '互动'
   }
   if (riding) button = '下车';
-  if (seated) {
-    button = '起身';
-    hint = held ? '长按连续打包  ·  每件 $1' : '起身去仓库拣货';
-    sub = held ? '待打包 ' + held + ' 件  ·  本单已打包 ' + packed + ' 件' : (packed ? '还差 ' + (total - picked) + ' 件' : '下一单共 ' + total + ' 件')
+  if (automatic && guided) {
+    hint = guided.target === bay ? '自动前往仓库' : '自动前往打包区';
+    sub = guided.target === bay ? '待拣 ' + (total - picked) + ' 件' : '待打包 ' + held + ' 件';
+  }
+  if (recovering) {
+    hint = '自动恢复体力 · ' + Math.round(S.energy) + '%';
+    sub = '约 ' + Math.ceil((100 - S.energy) / 12) + ' 秒后继续';
   }
   if (resting) {
     hint = '休息中  ·  体力恢复';
     sub = '再按休息键起身'
+  }
+  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade') {
+    hint = '前往' + guided.target.name;
+    sub = '到达后打开面板';
   }
   if (action === 'massage') {
     hint = '按摩中  ·  恢复体力'
@@ -1460,14 +1644,17 @@ function ui() {
     sub += '  ·  ' + Math.max(1, Math.round(navPath.length * cell)) + ' m';
   }
   $('compass').hidden = !navPoint;
-  $('guide').hidden = !target;
+  $('guide').hidden = !target || automatic;
   $('guide').textContent = guided ? '停止' : '带路';
+  $('auto').disabled = S.bankrupt;
+  $('auto').setAttribute('aria-pressed', String(automatic));
+  $('autoLabel').textContent = automatic ? '停止自动' : '全自动';
   $('hint').textContent = hint;
   $('held').textContent = sub;
-  $('interact').hidden = !seated && !nearest && !riding;
+  $('interact').hidden = automatic || (!riding && (!nearest || atBench));
   $('interact').disabled = !!action || resting || S.bankrupt;
   $('interact').textContent = button;
-  $('pack').hidden = !seated;
+  $('pack').hidden = !atBench || automatic;
   $('pack').disabled = !held || resting || S.bankrupt;
   $('rest').classList.toggle('active', resting);
   $('massage').classList.toggle('active', action === 'massage');
@@ -1481,7 +1668,7 @@ function camAllowed(origin, off) {
     let x = origin.x + dir.x * d,
       y = origin.y + dir.y * d,
       z = origin.z + dir.z * d;
-    if (y > 3.12 || x < -8.85 || x > 8.85 || z < -10.85 || z > 14.85 || obs.some(o => y < o.h + .07 && Math.abs(x - o.x)
+    if (y > 3.12 || x < -16.85 || x > 8.85 || z < -10.85 || z > 14.85 || obs.some(o => y < o.h + .07 && Math.abs(x - o.x)
         < o.w / 2 + .09 && Math.abs(z - o.z) < o.d / 2 + .09)) return Math.max(.18, d - .15)
   }
   return max
@@ -1492,7 +1679,10 @@ function move(dt) {
   let x = jx + (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
   let z = jz + (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0);
   let n = Math.hypot(x, z);
-  if (n > .07) guided = null;
+  if (n > .07) {
+    stopAutomatic();
+    guided = null;
+  }
   if (n > 1) {
     x /= n;
     z /= n;
@@ -1508,10 +1698,12 @@ function move(dt) {
     dz = (next.z - p.z) / limit;
     n = 1;
     const look = guided.path[Math.min(4, guided.path.length - 1)];
-    yaw = nearestAngle(viewYaw, Math.atan2(p.x - look.x, p.z - look.z));
-    pitch = .162;
+    if (lptr === null) {
+      yaw = nearestAngle(viewYaw, Math.atan2(p.x - look.x, p.z - look.z));
+      pitch = .162;
+    }
   }
-  if (n <= .07 || S.bankrupt || seated || resting || action === 'massage' || action === 'roll') return false;
+  if (n <= .07 || S.bankrupt || resting || recovering || action === 'massage' || action === 'roll') return false;
   const speed = (riding ? 5 : running ? 4.2 : 2.6) * (S.energy < 15 ? .58 : 1);
   const step = Math.min(speed * dt, limit);
   const oldX = p.x,
@@ -1521,6 +1713,7 @@ function move(dt) {
   const angle = nearestAngle(player.root.rotation.y, Math.atan2(dx, dz));
   player.root.rotation.y += (angle - player.root.rotation.y) * (1 - Math.exp(-dt * 17));
   if (oldX === p.x && oldZ === p.z) {
+    if (step > 0 && guided) stopAutomatic('路线受阻，已停止自动');
     guided = null;
     return false
   }
@@ -1530,25 +1723,30 @@ function move(dt) {
 
 function update(dt) {
   tick(dt);
+  advanceAutomatic();
   viewYaw += (yaw - viewYaw) * (1 - Math.exp(-dt * (guided ? 7 : 21)));
   viewPitch += (pitch - viewPitch) * (1 - Math.exp(-dt * 20));
   const moving = move(dt);
   autoPick(dt);
-  if (holdPack !== null && seated && !action) pack();
+  if (!inPackingArea(player.root.position)) {
+    holdPack = null;
+    packingView = false;
+  }
+  if (holdPack !== null && !action) pack();
   let mode = moving ? 'walk' : pickPose ? 'pick' : 'idle';
-  if (seated) mode = action === 'pack' ? 'pack' : 'sit';
-  if (resting) {
-    mode = 'sit';
+  if (!moving && action === 'pack') mode = 'pack';
+  if (resting || recovering) {
+    mode = recovering ? 'idle' : 'sit';
     S.energy = Math.min(100, S.energy + dt * 12)
   }
   if (action === 'massage') {
     mode = 'massage';
     S.energy = Math.min(100, S.energy + dt * 30)
   }
-  player.carry.visible = !seated && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
+  player.carry.visible = mode !== 'pack' && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
   pose(player, mode, dt);
-  const progress = action === 'pack' ? 1 - actionTime / (S.equip.bench ? .28 : .45) : 0;
-  world.wrapParcel(progress);
+  const progress = action === 'pack' ? 1 - actionTime / packDuration : 0;
+  world.wrapParcel(progress, mode === 'pack' ? player.root : null);
   if (action === 'jump') player.g.position.y = Math.sin(Math.PI * actionTime / .68) * .65;
   if (action === 'roll') {
     const theta = (1 - actionTime / .7) * Math.PI * 2;
@@ -1593,14 +1791,14 @@ function update(dt) {
 
 function frame(dt, now) {
   const p = player.root.position;
-  let lift = seated || resting ? .94 : 1.17;
+  const lift = resting ? .94 : packingView ? 1.06 : 1.17;
   camTarget.set(p.x, lift, p.z);
   camOffset.set(Math.sin(viewYaw) * Math.cos(viewPitch), Math.sin(viewPitch), Math.cos(viewYaw) * Math.cos(viewPitch))
-    .multiplyScalar(innerWidth < innerHeight ? 3.85 : seated ? 2.38 : 3.18);
+    .multiplyScalar(innerWidth < innerHeight ? 3.85 : packingView ? 2.64 : 3.18);
   let d = camAllowed(camTarget, camOffset);
   camDist = d < camDist ? d : camDist + (d - camDist) * (1 - Math.exp(-dt * 10));
   player.root.visible = camDist > .96;
-  if (!player.root.visible) camTarget.y = seated ? 1.23 : 1.54;
+  if (!player.root.visible) camTarget.y = resting ? 1.23 : 1.54;
   camera.position.copy(camTarget).add(camOffset.normalize().multiplyScalar(camDist));
   camera.lookAt(camTarget);
   if (navPoint) {
@@ -1623,7 +1821,7 @@ function loop(now) {
   // neither slow down the conveyor nor let a player walk through walls.
   const elapsed = Math.min(.65, Math.max(0, (now - last) / 1000));
   last = now;
-  if (document.hidden || !$('modal').hidden) return;
+  if (sleeping || document.hidden || !$('modal').hidden) return;
   const steps = Math.max(1, Math.ceil(elapsed / .04));
   for (let i = 0; i < steps && $('modal').hidden; i++) update(elapsed / steps);
   frame(elapsed, now);
@@ -1635,10 +1833,12 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   frame(0, performance.now());
 });
+milestones();
 ui();
 frame(0, performance.now());
 $('loading').hidden = true;
-if (offline > 0) toast('离线收益 +' + money(offline) + '（最多4小时）', true);
+$('intro').hidden = S.introSeen || S.manual > 0 || S.hired > 0 || S.play > 30;
+if (awayReport && (awayReport.seconds >= 5 || awayReport.packed)) openModal('away');
 save();
 last = performance.now();
 requestAnimationFrame(loop);
