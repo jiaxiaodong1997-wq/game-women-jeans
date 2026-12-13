@@ -286,6 +286,16 @@ export function surfaces(T, renderer, scene, tex, mat, rnd) {
       map: wrapper,
       vertexColors: true
     }));
+  // Surface relief is sampled in lighting, not baked into the painted colour.
+  if(!renderer.software){
+    const micro=tex(256,256,(c,w,h)=>{c.fillStyle='#808080';c.fillRect(0,0,w,h);for(let i=0;i<16000;i++){const v=90+Math.floor(rnd()*80);c.fillStyle='rgb('+v+','+v+','+v+')';c.fillRect(rnd()*w,rnd()*h,1+rnd()*2,1)}});
+    micro.colorSpace=T.NoColorSpace;repeat(micro,3,3);
+    const relief=(m,t,s)=>{const b=t.clone();b.colorSpace=T.NoColorSpace;b.needsUpdate=true;m.bumpMap=b;m.bumpScale=s};
+    relief(M.wall,plaster,.018);relief(M.wood,wood,.016);relief(M.sack,sack,.026);
+    relief(M.box,carton,.011);relief(M.leather,micro,.009);relief(M.metal,micro,.004);
+    for(const m of [...M.denim,M.purple])relief(m,crinkles,.012);
+    M.glass.envMapIntensity=.7;M.metal.envMapIntensity=.8;M.silver.envMapIntensity=.85;
+  }
   for (let m of [...M.denim, M.purple]) wrapFilm(m);
   // Soft falloff from the windows and shadow at the wall/ceiling junctions.
   function roomLight(material) {
@@ -416,9 +426,7 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
       mirror: {
         value: rt.texture
       },
-      proj: {
-        value: proj
-      }
+      proj: {value: proj}, detail:{value:0}
     },
     vertexShader: `
       uniform mat4 proj;
@@ -429,7 +437,7 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
       }`,
     fragmentShader: `
       varying vec4 ref; varying vec3 pos;
-      uniform sampler2D tile,shade,mirror;
+      uniform sampler2D tile,shade,mirror; uniform float detail;
       void main(){
         vec3 V=normalize(cameraPosition-pos);
         vec2 uv=pos.xz/2.48;
@@ -437,11 +445,13 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
         float light=texture2D(shade,vec2((17.+pos.x)/26.,(15.-pos.z)/26.)).r;
         vec2 sampleUV=ref.xy/max(.001,ref.w)*.5+.5;
         vec2 warp=vec2(sin(pos.z*119.0)*.00067, sin(pos.x*76.)*.00084)+(clay.rg-vec2(.45,.29))*.035;
-        vec3 r=texture2D(mirror,sampleUV+warp,1.6).rgb;
+        vec2 suv=clamp(sampleUV+warp,vec2(.003),vec2(.997));
+        vec3 r=texture2D(mirror,suv,mix(1.6,.85,detail)).rgb;
         float hot=pow(max(0.,min(1.,dot(r,vec3(.29,.6,.11)))),4.);
-        float fres=.12+.22*pow(1.-V.y,3.);
+        float fres=.065+.32*pow(1.-clamp(V.y,0.,1.),3.);
+        float micro=sin(pos.x*390.)*sin(pos.z*360.)*.013*detail;
         vec3 lit=clay*(.45+light*.52);
-        vec3 col=mix(lit,r,fres)+hot*vec3(.48,.52,.56);
+        vec3 col=mix(lit,r,fres)+hot*vec3(.40,.43,.46)+micro;
         gl_FragColor=vec4(col*light,1.);
         #include <colorspace_fragment>
       }`
@@ -459,12 +469,12 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
   const last = new T.Vector3(1e3, 0, 0),
     rot = new T.Quaternion();
   let next = 0,
-    high = false;
+    high = false, level='normal';
   return function draw(camera, now, quality) {
-    if ((quality === 'high') !== high) {
-      high = !high;
-      rt.setSize(high ? 640 : 320, high ? 352 : 192);
-      next = 0
+    if (quality !== level) {
+      level=quality;high=quality!=='normal';
+      const ultra=quality==='ultra';rt.setSize(ultra?1024:high?640:320,ultra?576:high?352:192);
+      fm.uniforms.detail.value=ultra?1:high?.5:0;next=0;
     }
     const dist = last.distanceToSquared(camera.position),
       angle = rot.angleTo(camera.quaternion);
@@ -484,7 +494,7 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
       floor.visible = true;
       last.copy(camera.position);
       rot.copy(camera.quaternion);
-      next = now + ((dist < .0001 && angle < .004) ? 525 : high ? 55 : 134);
+      next = now + (level==='ultra'?85:(dist < .0001 && angle < .004)?525:high?55:134);
     }
     renderer.render(scene, camera);
   };
