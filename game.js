@@ -384,7 +384,7 @@ const {
   M
 } = world;
 
-const staffActors = new Map(),officeActors=[];
+const staffActors = new Map(),officeActors=[],fixedActors=new Map();
 const {
   pose, hygieneEffects,
   avatar
@@ -401,7 +401,9 @@ for (let i = 0; i < crew.length; i++) {
   a.root.rotation.y = c.angle;
   pose(a, 'type');
   dynamic.push(a);
-  if(c.z<0&&c.x>-9)officeActors.push({id:i,a,seat:{...c},state:'type',timer:4+i*7,cycle:0,path:[],activity:null});
+  const profile={id:'fixed-'+i,name:(c.z<0&&c.x>-9?'工作室员工':'办公室员工')+' '+(i+1),health:'正常',hp:100,mood:90};
+  const n={id:i,a,seat:{...c},state:'type',stage:'idle',timer:4+i*7,cycle:0,path:[],activity:null,profile,hp:100,armed:null,fixed:true,studio:c.z<0&&c.x>-9};
+  fixedActors.set(profile.id,n);if(n.studio)officeActors.push(n);
 }
 const upgradesVisual = {};
 
@@ -547,7 +549,10 @@ function officeStep(o,dt){
  return false;
 }
 function updateOffice(dt){
- for(const o of officeActors){
+ for(const o of fixedActors.values()){
+  if(o.stage==='armed'){npcShots(o.profile,o,dt);continue}
+  if(o.stage==='fallen'||o.stage==='waitingCare'||o.stage==='toClinic'||o.stage==='bed'||o.stage==='returnCare'){updateFixedCare(o,dt);continue}
+  if(!o.studio){pose(o.a,'type',dt);continue}
   const a=o.a,p=a.root.position;
   o.timer-=dt;
   let mode='type';
@@ -590,7 +595,7 @@ function updateOffice(dt){
   }
   pose(a,mode,dt);
  }
- for(const a of dynamic)if(!officeActors.some(o=>o.a===a)&&a.root.visible)pose(a,'type',dt);
+ // All fixed actors are updated above.
 }
 function staffSpawn(e) {
   staffProfile(e);let a = avatar(e.id % 5 + 1, e.elder,e);
@@ -655,8 +660,17 @@ function reportHealth(e,n,injury){
   else{n.stage='fallen';n.timer=2.2;toast(e.name+' '+name+' · 医疗支出 '+money(fee),true)}
   save()
 }
-function healthBed(e,n){const occupied=new Set([...staffActors.values()].filter(v=>v!==n&&['toClinic','bed'].includes(v.stage)).map(v=>v.bed));let i=beds.findIndex((_,i)=>!occupied.has(i));if(i<0){n.stage='waitingCare';n.timer=3;return}n.bed=i;if(!setGoal(n,beds[i].approach,'toClinic')){n.stage='waitingCare';n.timer=3}}
+function healthBed(e,n){const occupied=new Set([...staffActors.values(),...fixedActors.values()].filter(v=>v!==n&&['toClinic','bed'].includes(v.stage)).map(v=>v.bed));let i=beds.findIndex((_,i)=>!occupied.has(i));if(i<0){n.stage='waitingCare';n.timer=3;return}n.bed=i;if(!setGoal(n,beds[i].approach,'toClinic')){n.stage='waitingCare';n.bed=null;n.timer=3}}
 function workAvailable(e){return e.health==='正常'}
+function combatActors(){return [...staffActors.entries(),...fixedActors.entries()].map(([id,n])=>({id,n,e:n.profile||S.staff.find(v=>v.id===id)})).filter(v=>v.e&&workAvailable(v.e)&&v.n.stage!=='shower'&&v.n.a.root.visible)}
+function updateFixedCare(n,dt){
+ const e=n.profile,a=n.a,p=a.root.position;
+ if(n.stage==='fallen'){n.timer-=dt;pose(a,'fallen',dt);if(n.timer<=0)healthBed(e,n);return}
+ if(n.stage==='waitingCare'){n.timer-=dt;pose(a,'fallen',dt);if(S.play>=e.recoverAt){n.hp=e.hp=100;e.health='正常';n.stage='returnCare';n.bed=null;n.exit=nodes[nearestNode(n.seat.x+.72,n.seat.z)];n.path=n.exit?route(p.x,p.z,n.exit.x,n.exit.z):[]}else if(n.timer<=0)healthBed(e,n);return}
+ if(n.stage==='toClinic'){if(n.path.length){const t=n.path[0],dx=t.x-p.x,dz=t.z-p.z,d=Math.hypot(dx,dz);if(d<.07)n.path.shift();else{const step=Math.min(d,.75*dt);p.x+=dx/d*step;p.z+=dz/d*step;a.root.rotation.y=Math.atan2(dx,dz)}pose(a,'crawl',dt)}else{const b=beds[n.bed];p.set(b.x,.08,b.z);a.root.rotation.y=b.angle;n.stage='bed';n.timer=10}return}
+ if(n.stage==='bed'){pose(a,'bed',dt);n.timer-=dt;if(n.timer<=0){const b=beds[n.bed];p.set(b.approach.x,0,b.approach.z);n.bed=null;n.hp=e.hp=100;e.health='正常';n.stage='returnCare';n.exit=nodes[nearestNode(n.seat.x+.72,n.seat.z)];n.path=n.exit?route(p.x,p.z,n.exit.x,n.exit.z):[];toast(e.name+' 已康复返岗')}return}
+ if(n.stage==='returnCare'){if(officeStep(n,dt)){p.set(n.seat.x,0,n.seat.z);a.root.rotation.y=n.seat.angle;n.stage='idle';n.state='type';n.timer=12;n.activity=null;pose(a,'type',dt)}else pose(a,'walk',dt)}
+}
 const clinicTarget=targets.find(t=>t.type==='clinic');
 let playerShower=null, fightClock=0, lastFight=-90, careLeft=S.downed?Math.max(0,+S.playerCare||0):0;
 function speak(n,text,seconds=4){n.speech=text;n.speechUntil=S.play+seconds}
@@ -683,7 +697,7 @@ function fireWeapon(){
  const dir=new T.Vector3(-Math.sin(viewYaw)*Math.cos(viewPitch),-Math.sin(viewPitch),-Math.cos(viewYaw)*Math.cos(viewPitch)).normalize(),p=player.root.position;
  player.root.rotation.y=Math.atan2(dir.x,dir.z);
  const source=new T.Vector3(p.x,1.49,p.z);
- const actors=[];for(const [id,n] of staffActors){const e=S.staff.find(v=>v.id===id);if(e&&workAvailable(e)&&n.stage!=='shower'&&n.a.root.visible)actors.push({id,n,e,position:n.a.root.position,height:n.stage==='rest'? .88:1.15,radius:.48})}
+ const actors=combatActors().map(({id,n,e})=>({id,n,e,position:n.a.root.position,height:n.stage==='rest'||(n.fixed&&n.state==='type'&&n.stage!=='armed')?1.02:1.15,radius:.48}));
  const result=traceHit(T,source,dir,spec.range,obs,actors,source);
  const muzzle=arsenal.muzzle(S.weapon)||source;arsenal.shot(S.weapon,muzzle,result.point,!!result.hit||result.point.distanceTo(source)<spec.range-.05,true);action=S.weapon===3?'bow':'shoot';actionTime=spec.delay;S.energy=Math.max(0,S.energy-1);tone(S.weapon===3?310:115,.11);
  if(result.hit){const {n,e}=result.hit;releaseStaff(n);n.hp=hitPoints(n.hp??100,spec.damage);e.hp=n.hp;S.hits++;S.fights++;hitUntil=S.play+.22;
@@ -695,7 +709,7 @@ function fireWeapon(){
 function beginNpcShots(n,target){
  releaseStaff(n);n.armed??=attachNpcWeapon(T,world,n.a);n.armedKind=1+(Math.floor(Math.random()*3));n.armed.show(n.armedKind);n.armedTarget=target;n.stage='armed';n.armedShots=3;n.armedCooldown=.8;n.timer=5;n.shotPose=0;
 }
-function endNpcShots(n){n.armed?.show(0);n.armedTarget=null;n.stage='idle';n.shotPose=0}
+function endNpcShots(n){n.armed?.show(0);n.armedTarget=null;n.stage='idle';n.shotPose=0;if(n.fixed){n.state='type';n.activity=null;n.timer=8;n.a.root.position.set(n.seat.x,0,n.seat.z);n.a.root.rotation.y=n.seat.angle}}
 function npcShots(e,n,dt){
  const a=n.a;n.timer-=dt;n.armedCooldown-=dt;n.shotPose=Math.max(0,n.shotPose-dt);
  const other=n.armedTarget==='player'?null:staffActors.get(n.armedTarget),otherE=other?S.staff.find(v=>v.id===n.armedTarget):null;
@@ -2048,11 +2062,11 @@ function frame(dt, now) {
 }
 const bubbleLayer=$('speechLayer'),bubbleEls=new Map(),speechPos=new T.Vector3(),healthEls=new Map();
 const healthObstacles=obs.map(o=>new T.Box3(new T.Vector3(o.x-o.w/2,0,o.z-o.d/2),new T.Vector3(o.x+o.w/2,o.h??2.8,o.z+o.d/2)));let hpOcclusionAt=0;const hpTestPoint=new T.Vector3();
-function drawSpeech(){camera.updateMatrixWorld();const speaking=new Map([...staffActors,...officeActors.map(o=>['office-'+o.id,o])]);for(const [id,n] of speaking){let el=bubbleEls.get(id);if(!el){el=document.createElement('div');el.className='speechBubble';bubbleLayer.appendChild(el);bubbleEls.set(id,el)}const p=n.a.root.position;if(!n.speech||S.play>=n.speechUntil||!n.a.root.visible||distance(camera.position,p)>9){el.hidden=true;continue}speechPos.set(p.x,p.y+1.94,p.z).project(camera);if(speechPos.z<-1||speechPos.z>1||Math.abs(speechPos.x)>1.1||Math.abs(speechPos.y)>1.1){el.hidden=true;continue}el.hidden=false;el.textContent=n.speech;el.style.left=((speechPos.x*.5+.5)*100)+'%';el.style.top=((.5-speechPos.y*.5)*100)+'%'}for(const [id,el] of bubbleEls)if(!speaking.has(id)){el.remove();bubbleEls.delete(id)}}
+function drawSpeech(){camera.updateMatrixWorld();const speaking=new Map([...staffActors,...fixedActors]);for(const [id,n] of speaking){let el=bubbleEls.get(id);if(!el){el=document.createElement('div');el.className='speechBubble';bubbleLayer.appendChild(el);bubbleEls.set(id,el)}const p=n.a.root.position;if(!n.speech||S.play>=n.speechUntil||!n.a.root.visible||distance(camera.position,p)>9){el.hidden=true;continue}speechPos.set(p.x,p.y+1.94,p.z).project(camera);if(speechPos.z<-1||speechPos.z>1||Math.abs(speechPos.x)>1.1||Math.abs(speechPos.y)>1.1){el.hidden=true;continue}el.hidden=false;el.textContent=n.speech;el.style.left=((speechPos.x*.5+.5)*100)+'%';el.style.top=((.5-speechPos.y*.5)*100)+'%'}for(const [id,el] of bubbleEls)if(!speaking.has(id)){el.remove();bubbleEls.delete(id)}}
 function drawHealthBars(){
  camera.updateMatrixWorld();const seen=new Set(),now=performance.now(),check=now>=hpOcclusionAt;if(check)hpOcclusionAt=now+110;
- for(const [id,n] of staffActors){seen.add(id);let el=healthEls.get(id);if(!el){el=document.createElement('div');el.className='npcHealth';el.innerHTML='<span></span><i><b></b></i>';bubbleLayer.appendChild(el);healthEls.set(id,el)}
- const p=n.a.root.position,e=S.staff.find(v=>v.id===id);
+ for(const [id,n] of [...staffActors,...fixedActors]){seen.add(id);let el=healthEls.get(id);if(!el){el=document.createElement('div');el.className='npcHealth';el.innerHTML='<span></span><i><b></b></i>';bubbleLayer.appendChild(el);healthEls.set(id,el)}
+ const p=n.a.root.position,e=n.profile||S.staff.find(v=>v.id===id);
  if(!e||!n.a.root.visible||n.stage==='shower'||distance(camera.position,p)>10){el.hidden=true;continue}
  const y=['fallen','bed','toClinic'].includes(n.stage)&&e.health!=='正常'?.88:1.93;
  const worldPos=new T.Vector3(p.x,p.y+y,p.z),delta=worldPos.clone().sub(camera.position),length=delta.length(),ray=new T.Ray(camera.position,delta.normalize());
