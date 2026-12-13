@@ -75,9 +75,9 @@ export function people(T, scene, world) {
     return g;
   }
 
-  function model(index, elder, outfit = null) {
+  function model(index, elder, outfit = null, bald = false) {
     const main = index === 0,
-      key = outfit===null?(elder ? 'elder' : main ? 'lead' : index % 6 + 1):'outfit:'+outfit+':'+(elder?1:0)+':'+index%4;
+      key = (outfit===null?(elder ? 'elder' : main ? 'lead' : index % 6 + 1):'outfit:'+outfit+':'+(elder?1:0)+':'+index%4)+(bald?':bald':'');
     if (cache.has(key)) return cache.get(key);
     const skin = [0xe7b294, 0xd3a081, 0xc99677, 0xe0af93][index % 4],
       hair = elder ? 0x817b74 : 0x241b19,
@@ -215,7 +215,7 @@ export function people(T, scene, world) {
       sphere(0xd3977c, 0, -.041, .106, .013, .008, .013);
       sphere(0x994948, 0, -.064, .101, .018, .0037, .003);
       sphere(0xc47769, 0, -.07, .1, .014, .004, .0038);
-      shape(hair, [
+      if(!bald) shape(hair, [
           [-.093, .031, .026, -.059],
           [-.057, .075, .063, -.045],
           [-.009, .094, .078, -.032],
@@ -229,7 +229,7 @@ export function people(T, scene, world) {
           p[3] *= .84 + .16 * Math.cos(a * 14 + i * .55);
           if (i === 4) p[1] += .019 * Math.sin(3 * a)
         });
-      if (!elder) {
+      if (!elder && !bald) {
         for (const s of sides) {
           line(hair, .015, [s * .008, .109, .045], [s * .063, .069, .073], [s * .081, .026, .041], [s * .081, -.029,
             .026
@@ -242,12 +242,12 @@ export function people(T, scene, world) {
         }
         sphere(hair, 0, .056, -.112, .052, .046, .053);
         sphere(0x9d613b, 0, .046, -.149, .038, .038, .027);
-      } else {
+      } else if(elder) {
         for (let s of sides) add(cube, 0x362c28, .041 * s, .002, .101, .066, .004, .006);
         add(cube, 0x594037, 0, .001, .102, .039, .004, .004);
       }
     });
-    if (!elder) part('tail', (add, sphere, shape, line) => {
+    if (!elder && !bald) part('tail', (add, sphere, shape, line) => {
       shape(hair, [
           [-.29, .003, .002, -.006, .03],
           [-.255, .027, .018, .005, .017],
@@ -353,14 +353,14 @@ export function people(T, scene, world) {
       g = new T.Group();
     root.add(g);
     scene.add(root);
-    const specs = model(index, elder, profileData?.outfit??null);
+    const specs = model(index, elder, profileData?.outfit??null,!!profileData?.bald);
 
     function part(name, parent, x, y, z) {
       return mesh(specs[name], combined, x, y, z, 1, 1, 1, parent);
     }
     const body = part('torso', g, 0, 0, 0);
     const head = part('head', body, 0, 1.588, .016);
-    const tail = elder ? null : part('tail', head, 0, .038, -.159);
+    const tail = elder || profileData?.bald ? null : part('tail', head, 0, .038, -.159);
     const legs = [],
       arms = [];
     for (let s of [-1, 1]) {
@@ -430,7 +430,7 @@ export function people(T, scene, world) {
     const p = a.phase,
       t = Math.sin(p);
     a.g.position.y = sit ? -.313 : walking ? Math.abs(Math.sin(p)) * .025 : .002 * t;
-    a.g.rotation.set(0, 0, 0);
+    a.g.rotation.set(0, 0, 0);a.g.position.z=0;
     a.body.rotation.set(packing ? .39 + .04 * t : reach ? .099 : work ? .156 : 0, walking ? t * .072 : 0, walking ? .013 * t : 0);
     a.body.position.z = -Math.sin(a.body.rotation.x) * .87;
     a.body.position.y = .87 * (1 - Math.cos(a.body.rotation.x));
@@ -443,6 +443,7 @@ export function people(T, scene, world) {
         s
       }
       of a.legs) {
+      hip.rotation.z=0;hip.rotation.y=0;knee.rotation.z=0;
       hip.rotation.x = sit ? -1.5 : packing ? -.1 : walking ? t * .5 * s - .08 : -.025;
       knee.rotation.x = sit ? 1.52 : packing ? .20 : walking ? .13 + .63 * Math.max(0, -s * Math.cos(p)) : .044;
     }
@@ -483,6 +484,17 @@ export function people(T, scene, world) {
       if(a.wheelchair.visible){a.g.position.y=-.30;for(const l of a.legs){l.hip.rotation.x=-1.5;l.knee.rotation.x=1.5}for(const l of a.arms){l.shoulder.rotation.x=-.36+(walking?sway*.45*l.s:0);l.elbow.rotation.x=-.65}}
       if(mode==='bed'||mode==='fallen'){a.g.rotation.x=-Math.PI/2;a.g.position.y=mode==='bed'?.72:.15;a.g.position.z=.78;a.body.rotation.set(0,0,0);a.body.position.set(0,0,0);a.crutch.visible=false}else a.g.position.z=0;
     }
+    if(mode==='standup'||mode==='sitdown'){
+      const q=T.MathUtils.clamp(a.transition??1,0,1),stand=mode==='standup'?q:1-q;
+      a.g.position.y=-.313*(1-stand);a.body.rotation.x=.30*Math.sin(Math.PI*stand);
+      a.body.position.z=-Math.sin(a.body.rotation.x)*.87;a.body.position.y=.87*(1-Math.cos(a.body.rotation.x));
+      for(const l of a.legs){l.hip.rotation.x=-1.5*(1-stand);l.knee.rotation.x=1.52*(1-stand)}
+      for(const l of a.arms){l.shoulder.rotation.x=-.55*(1-stand);l.elbow.rotation.x=-.4*(1-stand)}
+    }
+    if(mode==='window'){a.head.rotation.set(-.10+.075*Math.sin(p*.6),.22*Math.sin(p*.45),.045*Math.sin(p*.55));a.body.rotation.y=.045*Math.sin(p*.5);for(const l of a.arms){l.shoulder.rotation.x=.19;l.elbow.rotation.x=-.28}}
+    if(mode==='stretch'){const q=.5+.5*Math.sin(p*1.5);a.body.rotation.z=.16*Math.sin(p*.9);a.head.rotation.z=-.08*Math.sin(p*.9);for(const l of a.arms){l.shoulder.rotation.z=l.s*(.2+2.65*q);l.shoulder.rotation.x=-.14;l.elbow.rotation.x=-.18}}
+    if(mode==='exercise'){const q=.5+.5*Math.sin(p*3.2),swing=Math.sin(p*3.2);a.g.position.y=.14*q;a.body.rotation.z=.11*swing;for(const l of a.arms){l.shoulder.rotation.z=l.s*(.20+2.55*q);l.shoulder.rotation.x=.13*swing*l.s;l.elbow.rotation.x=-.18-.28*(1-q)}for(const l of a.legs){l.hip.rotation.z=l.s*(.05+.31*q);l.hip.rotation.x=.12*swing*l.s;l.knee.rotation.x=.13+.15*(1-q)}}
+    if(mode==='split'){const q=T.MathUtils.clamp(a.splitProgress??1,0,1);const angle=Math.PI*.49*q;a.g.position.y=-.84*(1-Math.cos(angle));for(const l of a.legs){l.hip.rotation.x=0;l.hip.rotation.z=l.s*angle;l.knee.rotation.x=0}for(const l of a.arms){l.shoulder.rotation.z=l.s*(.15+1.34*q);l.shoulder.rotation.x=-.14;l.elbow.rotation.x=-.18}a.body.rotation.set(0,0,0);a.body.position.set(0,0,0);a.head.rotation.x=.06}
     if(mode==='punch'||mode==='argue'){a.body.rotation.y=Math.sin(p*3)*.15;for(const l of a.arms){l.shoulder.rotation.x=mode==='punch'?-.95+Math.sin(p*8+l.s*2)*.62:-.5+Math.sin(p*3+l.s)*.37;l.elbow.rotation.x=-.7;l.shoulder.rotation.z=l.s*.20}}
     if(mode==='crawl'){a.g.rotation.x=Math.PI/2;a.g.position.y=.28;a.g.position.z=-.75;a.body.rotation.set(0,0,0);a.body.position.set(0,0,0);a.head.rotation.x=-.52;for(const l of a.legs){l.hip.rotation.x=Math.sin(p*3+l.s)*.25;l.knee.rotation.x=.35+Math.sin(p*3+l.s)*.24}for(const l of a.arms){l.shoulder.rotation.x=-1.7+Math.sin(p*3+l.s)*.45;l.elbow.rotation.x=-.65}a.crutch.visible=false;a.wheelchair.visible=false}
     if(mode==='shower'){a.carry.visible=false;for(const l of a.arms){l.shoulder.rotation.x=-1.1+Math.sin(p*2+l.s)*.25;l.elbow.rotation.x=-1.1}}
