@@ -397,6 +397,11 @@ export function people(T, scene, world) {
     mesh(cube,M.desk,-.095,.30,.005,.165,.33,.16,bandage);for(let i=0;i<5;i++)mesh(cube,M.paper,-.095,.18+i*.06,.09,.17,.025,.014,bandage,0,0,.10);
     mesh(cube,M.black,0,.48,.02,.48,.055,.48,wheelchair);mesh(cube,M.black,0,.74,-.19,.46,.45,.055,wheelchair);for(const s of [-1,1]){mesh(cyl,M.black,s*.29,.30,0,.58,.075,.58,wheelchair,0,0,Math.PI/2);mesh(cyl,M.silver,s*.337,.30,0,.43,.02,.43,wheelchair,0,0,Math.PI/2);mesh(cyl,M.black,s*.22,.10,.35,.19,.055,.19,wheelchair,0,0,Math.PI/2);rod(wheelchair,s*.24,.39,.08,.036,.74,.036);mesh(cube,M.metal,s*.19,.12,.36,.17,.045,.21,wheelchair)}
     crutch.visible=false;bandage.visible=false;wheelchair.visible=false;
+    const grime=new T.Group(),flies=new T.Group();body.add(grime);root.add(flies);
+    const stain=mat(0x66503a,.96),flyMat=mat(0x282822,.55),wingMat=mat(0xbfc3bd,.5,0,{transparent:true,opacity:.75});
+    for(let i=0;i<8;i++){const side=i%2?1:-1;mesh(ball,stain,side*(.05+(i%3)*.043),1.05+i*.042,side*.112,.034+(i%3)*.01,.018,.004,grime,0,0,i*.7)}
+    for(let i=0;i<6;i++){const fly=new T.Group();flies.add(fly);mesh(ball,flyMat,0,0,0,.012,.009,.009,fly);for(const s of [-1,1])mesh(ball,wingMat,s*.011,.004,0,.012,.003,.007,fly,0,0,s*.27)}
+    grime.visible=flies.visible=false;
     root.traverse(o => {
       o.castShadow = false
     });
@@ -411,7 +416,7 @@ export function people(T, scene, world) {
       arms,
       carry,
       hammer,
-      profileData,crutch,wheelchair,bandage,phase: index * 1.86
+      profileData,crutch,wheelchair,bandage,grime,flies,phase: index * 1.86
     };
   }
 
@@ -478,6 +483,9 @@ export function people(T, scene, world) {
       if(a.wheelchair.visible){a.g.position.y=-.30;for(const l of a.legs){l.hip.rotation.x=-1.5;l.knee.rotation.x=1.5}for(const l of a.arms){l.shoulder.rotation.x=-.36+(walking?sway*.45*l.s:0);l.elbow.rotation.x=-.65}}
       if(mode==='bed'||mode==='fallen'){a.g.rotation.x=-Math.PI/2;a.g.position.y=mode==='bed'?.72:.15;a.g.position.z=.78;a.body.rotation.set(0,0,0);a.body.position.set(0,0,0);a.crutch.visible=false}else a.g.position.z=0;
     }
+    if(mode==='punch'||mode==='argue'){a.body.rotation.y=Math.sin(p*3)*.15;for(const l of a.arms){l.shoulder.rotation.x=mode==='punch'?-.95+Math.sin(p*8+l.s*2)*.62:-.5+Math.sin(p*3+l.s)*.37;l.elbow.rotation.x=-.7;l.shoulder.rotation.z=l.s*.20}}
+    if(mode==='crawl'){a.g.rotation.x=Math.PI/2;a.g.position.y=.28;a.g.position.z=-.75;a.body.rotation.set(0,0,0);a.body.position.set(0,0,0);a.head.rotation.x=-.52;for(const l of a.legs){l.hip.rotation.x=Math.sin(p*3+l.s)*.25;l.knee.rotation.x=.35+Math.sin(p*3+l.s)*.24}for(const l of a.arms){l.shoulder.rotation.x=-1.7+Math.sin(p*3+l.s)*.45;l.elbow.rotation.x=-.65}a.crutch.visible=false;a.wheelchair.visible=false}
+    if(mode==='shower'){a.carry.visible=false;for(const l of a.arms){l.shoulder.rotation.x=-1.1+Math.sin(p*2+l.s)*.25;l.elbow.rotation.x=-1.1}}
     a.hammer.visible = mode === 'massage';
     if (a.hammer.visible) {
       a.hammer.rotation.z = Math.sin(p * 5) * .58;
@@ -486,8 +494,9 @@ export function people(T, scene, world) {
       a.g.rotation.z = t * .036
     }
   }
-  return {
-    avatar,
-    pose
-  };
+  function hygieneEffects(a,value,time){
+    a.grime.visible=value<45;a.flies.visible=value<23;
+    if(a.flies.visible)for(let i=0;i<a.flies.children.length;i++){const q=time*.003+i*1.047;a.flies.children[i].position.set(Math.sin(q)*(.38+i*.026),1.08+.40*Math.sin(q*1.38+i),Math.cos(q)*.43);a.flies.children[i].rotation.y=q}
+  }
+  return {avatar,pose,hygieneEffects};
 }
