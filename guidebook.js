@@ -112,7 +112,7 @@ export function mapPanel(p, btn) {
     [-1,9,-11,0,'#346054','仓库','自动拣货'],
     [officeWall,-1,-11,0,'#3f576f','工作室','站立打包'],
     [-17,officeWall,0,workshop.z/2,'#79564b','1 号雇佣台','4 个工位'],
-    [-17,officeWall,workshop.z/2,workshop.z,'#635376','2 号雇佣台','2 位老师傅']
+    [-17,officeWall,workshop.z/2,workshop.z,'#635376','2 号雇佣台','全托批量打包']
   ];
   const svg = areas.map(([l,r,t,b,col,title,sub]) => {
     const x = X(r), y = Y(b), w = (r-l)*12, h=(b-t)*12;
@@ -125,7 +125,7 @@ export function mapPanel(p, btn) {
     + [{x:9,z:3,width:2.2},{x:9,z:7.5,width:3.6},...offices].map(({x,z,width})=>'<rect x="'+(X(x)-2)+'" y="'+(Y(z)-width*6)+'" width="4" height="'+width*12+'" fill="#9feecf"/>').join('');
   const a = X(studio.x), b = Y(offices[0].z), c = X(officeWall)-6, d = Y(offices[1].z);
   return '<div class="card paths" style="margin-top:0">' + btn('看厂区实景','tour:0',false,'prize') + btn('3D 俯视','tour:4') +
-    btn('去 1 号台','route:1') + btn('去 2 号台','route:2') + btn('去生产车间','route:shop') + btn('去淋浴','showerRoute') + '</div>' +
+    btn('去 1 号台','route:1') + btn('去 2 号台','route:2') + btn('去全托长桌','route:full') + btn('去生产车间','route:shop') + btn('去淋浴','showerRoute') + '</div>' +
     '<svg viewBox="0 0 410 340" style="width:100%;height:auto;max-height:50vh;background:#152431;border-radius:12px;stroke:none;fill:white;font-size:12px;text-anchor:middle">' +
     svg + doors + '<path d="M'+a+' '+(Y(0)+9)+' V'+b+' H'+c+' M'+a+' '+b+' V'+d+' H'+c+'" fill="none" stroke="#ffcf78" stroke-dasharray="3 4" stroke-width="2"/>' +
     [b,d].map(y=>'<path d="M'+(c-4)+' '+(y-4)+' l5 4 -5 4" stroke="#ffcf78" fill="none"/>').join('') +
