@@ -738,7 +738,7 @@ function resolveArgument(e,n){const other=staffActors.get(n.opponent),g=S.staff.
 }
 function updateStaff(dt){
  for(const e of [...S.staff.slice(0,12)]){
-  const n=staffActors.get(e.id)||staffSpawn(e),a=n.a;let mode='idle';hygieneEffects(a,e.hygiene,S.play*1000);
+  const n=staffActors.get(e.id)||staffSpawn(e),a=n.a;let mode='idle';hygieneEffects(a,e.hygiene,S.play*1000);if(n.stage!=='armed')n.armed?.show(0);
   if(e.health==='过劳猝死'){if(n.stage!=='fallen'){n.stage='fallen';n.timer=2}n.timer-=dt;pose(a,'fallen',dt);if(n.timer<=0){scene.remove(a.root);staffActors.delete(e.id);S.staff=S.staff.filter(v=>v.id!==e.id);save()}continue}
   if(e.health!=='正常'){
    n.armed?.show(0);
