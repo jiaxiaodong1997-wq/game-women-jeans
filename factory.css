@@ -325,3 +325,15 @@ small{font-size:11px;line-height:1.2}
  #tourPins span{padding:3px;font-size:10px}
 }
 @media (max-height:390px){#tourPins span{padding:1px 2px;font-size:9px}}
+
+/* Health, hygiene and dialogue overlays. */
+#hygieneLabel{font-size:10px;line-height:1.45;color:#a8e3d2;margin:4px 0 2px;white-space:nowrap}
+#hygieneLabel.low{color:#ffb487}
+#speechLayer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}
+.speechBubble{position:absolute;transform:translate(-50%,-115%);white-space:nowrap;max-width:70vw;background:#f9f8eced;color:#22313b;border:1px solid #c6ccc6;border-radius:9px;padding:6px 9px;font-size:12px;font-weight:800;box-shadow:0 3px 10px #0005}
+.speechBubble:after{content:'';position:absolute;left:50%;top:100%;border:5px solid transparent;border-top-color:#f9f8ec}
+#hud{z-index:3}
+#punch,#showerShortcut,#rescuePlayer{pointer-events:auto;background:#203c4de8;color:#fff;border:1px solid #ffffff45;padding:8px 12px;border-radius:9px;font-weight:800;font-size:12px;white-space:nowrap}
+#punch{background:#82483deb}#rescuePlayer{background:#a04d49;border-color:#ffd3ae;animation:emergencyPulse 1.5s infinite}#showerShortcut{background:#286a71e8}
+@keyframes emergencyPulse{50%{box-shadow:0 0 10px #ff8e70}}
+@media(max-height:440px){#punch,#showerShortcut,#rescuePlayer{padding:5px 7px;font-size:10px}.speechBubble{font-size:10px;padding:4px 6px}}
