@@ -28,7 +28,7 @@ import {
 } from './career.js?v=1.5.1';
 import {
   drawCareer, book, mapPanel, awayPanel, celebrate, productionPanel, updateClocks
-} from './guidebook.js?v=1.5.1';
+} from './guidebook.js?v=1.6.4';
 const $ = id => document.getElementById(id),
   clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   sum = o => Object.values(o).reduce((a, b) => a + b, 0),
@@ -1209,6 +1209,7 @@ function renderModal() {
         ['运营费用', money(S.expense)],
         ['净经营收益', money(S.gross - S.expense)],
         ['角色打包', S.manual + ' 件'],
+        ['全托批量打包', S.fullPacked+' 件 / '+S.fullOrders+' 批'],
         ['员工与设备打包', S.auto + ' 件'],
         ['财富称号', wealth()],
         ['经营日', S.day],
@@ -1450,6 +1451,7 @@ function travelTo(id) {
 }
 
 function objective() {
+  if(inFullPackingArea(player.root.position)&&!guided&&!automatic)return null;
   if (S.bankrupt || S.downed || resting || recovering || riding || ['massage','shower','punch'].includes(action)) return null;
   if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade'||guided?.target.type==='shower'||guided?.target.type==='fullpack') return guided.target;
   const job = nextJob(S, player.root.position);
@@ -1468,7 +1470,7 @@ function startRoute(target) {
     else toast('请往过道挪一步再试');
     return;
   }
-  if (target === packTarget && free(target.x, target.z)) path.push(target);
+  if ((target === packTarget||target===fullTarget) && free(target.x, target.z)) path.push(target);
   guided = {path, target};
   uiTick = 1;
 }
@@ -1544,6 +1546,7 @@ function waypoint(p) {
     const arrived = guided.target;
     guided = null;
     if(arrived.type==='shower')startShower(arrived);
+    if(arrived===fullTarget)toast('已到达全托长桌 · 点击批量打包');
     if (arrived.type === 'hire' || arrived.type === 'upgrade') {
       openModal(arrived.type === 'hire' ? 'hire' : 'stock');
     }
@@ -1879,7 +1882,7 @@ function ui(now = Date.now()) {
     hint = '工厂已暂停';
     sub = '进入经营中心处理'
   }
-  const target = objective();
+  const target = atFull&&!guided?null:objective();
   navPoint = null;
   if (target) {
     if (target !== navTarget || distance(navOrigin, pos) > .41) {
@@ -1957,7 +1960,7 @@ function move(dt) {
       pitch = .162;
     }
   }
-  if (n <= .07 || (S.bankrupt&&!S.downed) || resting || recovering || ['massage','roll','punch','shower','shoot','bow'].includes(action)||careLeft>0) return false;
+  if (n <= .07 || (S.bankrupt&&!S.downed) || resting || recovering || ['massage','roll','punch','shower','shoot','bow','fullpack'].includes(action)||careLeft>0) return false;
   const speed = S.downed?.62:(riding ? 5 : running ? 4.2 : 2.6) * (S.energy < 15 ? .58 : 1);
   const step = Math.min(speed * dt, limit);
   const oldX = p.x,
