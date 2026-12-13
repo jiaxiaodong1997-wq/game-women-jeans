@@ -120,7 +120,7 @@ export function settleAway(s, now, skus) {
   }
 
   const startCash = s.cash, beforeXP = xp(s);
-  const staff = s.broken ? [] : [[32000,s.staff.length],[12000,s.equip.machine?3:0],
+  const staff = s.broken ? [] : [[32000,s.staff.filter(e=>!e.health||e.health==='正常').length],[12000,s.equip.machine?3:0],
     [15000,s.equip.robot?4:0]].filter(([,units]) => units);
   const nextCycle = period => from + (Math.floor((t-from)/period)+1)*period;
   const crewWork = units => {
