@@ -2,7 +2,16 @@ import {missing, remaining} from './orders.js?v=1.3.0';
 
 // One dedicated sewing machine per style. Only finished stock exists in inventory.
 export const batchCost = 600;
-export const recipe = s => s.equip.line ? {qty:60, minutes:12} : {qty:30, minutes:15};
+export const batchSeconds = 30;
+export const recipe = s => ({qty:s.equip.line ? 60 : 30, seconds:batchSeconds});
+
+// Keep the original start, materials payment and quantity on older saves.
+// Apply this before offline settlement so only time after completion earns money.
+export function shortenSavedBatches(s) {
+  for (const batch of Object.values(s.production || {})) {
+    batch.end = Math.min(batch.end, batch.start + batchSeconds * 1000);
+  }
+}
 export const shortage = s => missing(s.order).filter(k => s.inventory[k] < remaining(s.order,k));
 export const nextFinish = s => Math.min(...Object.values(s.production || {}).map(b => b.end));
 
@@ -17,8 +26,8 @@ export function startBatch(s, k, now, onCredit = false) {
   }
   s.cash -= batchCost;
   s.expense += batchCost;
-  const {qty, minutes} = recipe(s);
-  return s.production[k] = {qty, start:now, end:now + minutes * 60000};
+  const {qty, seconds} = recipe(s);
+  return s.production[k] = {qty, start:now, end:now + seconds * 1000};
 }
 export function queueShortage(s, now) {
   const started = [];

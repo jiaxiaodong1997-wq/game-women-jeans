@@ -111,8 +111,8 @@ test('stock exhaustion pauses, timed production resumes a five-hour absence in b
   const before=sum(s.inventory);
   s.offlineStock=true;
   const long=settleAway(s,s.saved+5*3600000,skus);
-  assert(long.packed>400 && long.orders>30);
-  assert(long.manufactured>0 && long.manufactured<=5*20*30);
+  assert(long.packed>3000 && long.orders>250);
+  assert(long.manufactured>0 && long.manufactured<=5*3600/30*skus.length*30);
   assert.equal(long.started*30,long.manufactured+Object.keys(s.production).length*30);
   assert(long.cost>0);
   assert.equal(long.cost%600,0);

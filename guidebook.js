@@ -1,9 +1,9 @@
 import {studio, workshop, officeWall, offices} from './plan.js?v=1.4.0';
 import {bay, remaining} from './orders.js?v=1.3.0';
-import {batchCost, batchStatus, recipe, shortage} from './production.js?v=1.4.0';
+import {batchCost, batchStatus, recipe, shortage} from './production.js?v=1.4.2';
 import {
   missions, chapters, guideSteps, currentMission, unclaimed, amount, boost, level, xp, threshold
-} from './career.js?v=1.4.0';
+} from './career.js?v=1.4.2';
 
 const $ = id => document.getElementById(id);
 const dollars = cents => '$' + (cents / 100).toLocaleString('en-US', {maximumFractionDigits: 2});
@@ -133,12 +133,12 @@ export function mapPanel(p, btn) {
 }
 
 export function productionPanel(s,skus,btn,now) {
-  const {qty,minutes} = recipe(s), price = dollars(batchCost);
+  const {qty,seconds} = recipe(s), price = dollars(batchCost);
   const short = shortage(s), count = Object.keys(s.production).length;
   const priority = k => short.includes(k) ? 0 : s.production[k] ? 1 : 2;
   const keys = skus.slice().sort((a,b)=>priority(a)-priority(b) || s.inventory[a]-s.inventory[b]);
   let body = '<section class="card mill"><div class="line"><b>生产车间</b><span>' + count + ' / ' + skus.length +
-    ' 台运转中</span></div><strong>' + qty + ' 件 / 批　' + minutes + ' 分钟　' + price + '</strong>' +
+    ' 台运转中</span></div><strong>' + qty + ' 件 / 批　' + seconds + ' 秒　' + price + '</strong>' +
     '<div>不同款可同时开工。离开游戏也计时，完工自动入库。</div>' +
     '<div class="millActions"><span>现金 ' + dollars(s.cash) + '</span>' +
     btn('去车间','route:shop') + btn('升级设备','go:equipment',false,'alt') + '</div></section>';

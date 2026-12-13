@@ -1,4 +1,4 @@
-import {batchCost, completeBatches, nextFinish, queueShortage, shortage} from './production.js?v=1.4.0';
+import {batchCost, batchSeconds, shortenSavedBatches, completeBatches, nextFinish, queueShortage, shortage} from './production.js?v=1.4.2';
 // Campaign state is stored with the order. Rewards, like the existing ledger, use cents.
 import {newOrder, missing, collectOne, packOne, surplus} from './orders.js?v=1.3.0';
 
@@ -13,7 +13,7 @@ export const missions = [
   task('three', 1, '打第 3 个包', 'manual', 3, 9, 40, 'work',
     '试试「全自动」，角色会自己走路、拣货、打包、接单。遇到缺货会按款开工，每批 $6。点「停止自动」或推摇杆就能接管。手动完成也算。'),
   task('fund', 1, '攒够 $30', 'peakCash', 3000, 28, 60, 'work',
-    '领取前 3 份奖励共 $21，继续打包，把手头现金攒到 $30。经验升级能加快打包。体力不足可以免费休息，T35 开局库存少，点「生产」可提前备货。每批 $6，15 分钟入库 30 件。'),
+    '领取前 3 份奖励共 $21，继续打包，把手头现金攒到 $30。经验升级能加快打包。体力不足可以免费休息，T35 开局库存少，点「生产」可提前备货。每批 $6，' + batchSeconds + ' 秒入库 30 件。'),
   task('firstHire', 2, '雇第 1 名员工', 'peakStaff', 1, 120, 90, 'hire',
     '从工作室出门右转 90° 就是 1 号雇佣台，沿着同一面玻璃墙往前是 2 号。点下方带路，到门口后点「雇佣 $30」。普通员工每包工资 $0.18，老师傅 $0.22。两处都能完成任务。'),
   task('trio', 2, '组建 3 人小队', 'peakStaff', 3, 180, 110, 'hire',
@@ -37,7 +37,7 @@ export const missions = [
   task('shop', 4, '开第一家跨境店', 'platform', 1, 6300, 550, 'trade',
     '打开「跨境物流」，花 $100 开通 Temu，增加订单来源。之后还可开通 SHEIN 和多平台经营。'),
   task('line', 4, '投产牛仔生产线', 'line', 1, 34000, 800, 'equipment',
-    '花 $10,000 购入牛仔生产线。新批次每批 $6，12 分钟产出 60 件。已经开工的批次按原计划完成。'),
+    '花 $10,000 购入牛仔生产线。升级后每批 $6，' + batchSeconds + ' 秒产出 60 件。已开工的批次保留原产量。'),
   task('robot', 4, '升级智能仓库', 'robot', 1, 99500, 1200, 'equipment',
     '在「设备」中花 $30,000 购买自动拣货机器人。它每 15 秒最多处理 4 件。领取建仓资金，准备出海。'),
   task('port', 4, '建立美国海外仓', 'overseas', 1, 3600, 1500, 'equipment',
@@ -51,7 +51,7 @@ export const guideSteps = [
   ['移动和转向', '左下摇杆或 WASD 走路，拖动画面转视角。「视角」回正镜头，「奔跑」切换速度。点「地图」查看自己的黄点和各个门口。'],
   ['拣一整单', '点「带路」去仓库。走进入口松手，站着就能自动拣齐多个款号。右上方显示各款进度。拣货时扣库存，包好后才结算。'],
   ['装袋和升级', '再点「带路」到工作室黄线内。点一下打包一件，长按连续打包，松手或离开就停。键盘 E 可互动，F 打包，G 带路。每包 $1、10 经验，员工或设备每包贡献 2 经验。每升一级，角色打包速度增加 2%，最多加 50%。'],
-  ['缺货和生产', '点左上「生产」选款开工。每批花 $6，15 分钟做 30 件。每款有独立机位，能同时做不同款。已拣的货先打包，缺货款完工才入库，原单进度保留。关掉游戏也会计时。全自动会为当前订单缺的款开工，等货到继续拣。'],
+  ['缺货和生产', '点左上「生产」选款开工。每批花 $6，' + batchSeconds + ' 秒做 30 件。每款有独立机位，能同时做不同款。已拣的货先打包，缺货款完工才入库，原单进度保留。关掉游戏也会计时。全自动会为当前订单缺的款开工，等货到继续拣。'],
   ['领取任务奖金', '右上方显示当前目标。完成后点金色「领奖」拿现金和经验，点任务标题可以查看所有步骤。已完成的任务会保留，漏领也能补领。'],
   ['自动工作和离线', '全自动负责在线移动和打包，推摇杆接管。离线挂机单独开关，切到后台或关闭网页也能计时，回来统一结算。离线有货就做，缺货就等。可在设置里允许离线自动开工，每批 $6。存档只在当前浏览器。'],
   ['从 $30 到 20 人', '站在工作室向外看，正对面是生产车间，右侧玻璃墙和工作室成直角，先到 1 号，再到 2 号。攒到 $30 招第一个人。满 6 个工位后，在「经营总览」每扩一次增加 6 个工位，扩到 3 级可招 20 人。'],
@@ -102,6 +102,7 @@ export function claim(s, id) {
 // Advance a saved order in chronological order. Time spent waiting for fabric
 // cannot be applied to stock that only became available at the end of a break.
 export function settleAway(s, now, skus) {
+  shortenSavedBatches(s);
   let t = s.saved;
   const from = t, elapsed = Math.max(0,(now-from)/1000);
   s.saved = now;

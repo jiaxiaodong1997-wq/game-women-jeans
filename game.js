@@ -1,5 +1,5 @@
 import {createTour} from './tour.js?v=1.4.1';
-import {startBatch, completeBatches, queueShortage, shortage, countdown, nextFinish} from './production.js?v=1.4.0';
+import {batchSeconds, startBatch, completeBatches, queueShortage, shortage, countdown, nextFinish} from './production.js?v=1.4.2';
 import {insideFactory} from './plan.js?v=1.4.0';
 import * as T from './vendor/three.module.min.js';
 import {
@@ -22,10 +22,10 @@ import {
 } from './orders.js?v=1.3.0';
 import {
   careerState, syncMissions, currentMission, unclaimed, claim, level, packTime, settleAway
-} from './career.js?v=1.4.0';
+} from './career.js?v=1.4.2';
 import {
   drawCareer, book, mapPanel, awayPanel, celebrate, productionPanel, updateClocks
-} from './guidebook.js?v=1.4.0';
+} from './guidebook.js?v=1.4.2';
 const $ = id => document.getElementById(id),
   clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   sum = o => Object.values(o).reduce((a, b) => a + b, 0),
@@ -71,7 +71,7 @@ const ACH = [
 const EQUIP = [
   ['bench', '高级打包台', 15000, '人工及员工打包速度+35%'],
   ['machine', '自动打包机', 200000, '每12秒自动装袋3件，消耗库存'],
-  ['line', '牛仔生产线', 1000000, '新批次每批 $6，12 分钟生产 60 件'],
+  ['line', '牛仔生产线', 1000000, '新批次每批 $6，' + batchSeconds + ' 秒生产 60 件'],
   ['robot', '自动拣货机器人', 3000000, '每15秒自动完成4件订单'],
   ['fork', '电动叉车', 80000, '骑乘加速，便于仓库搬运'],
   ['overseas', '美国海外仓', 10000000, '解锁海外发货和高利润订单'],
