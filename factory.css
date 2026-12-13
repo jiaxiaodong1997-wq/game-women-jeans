@@ -350,3 +350,8 @@ small{font-size:11px;line-height:1.2}
 #crosshair i,#crosshair b{position:absolute;display:block;background:currentColor;left:50%;top:50%;transform:translate(-50%,-50%)}
 #crosshair i{height:2px;width:24px}#crosshair b{width:2px;height:24px}#crosshair.hit{color:#ff7770;transform:translate(-50%,-50%) rotate(45deg)}
 @media(max-height:440px){#weapon{font-size:10px;padding:5px 6px}.hpLine{font-size:9px}.npcHealth{font-size:8px;min-width:49px}}
+
+#damageFlash{position:absolute;inset:0;pointer-events:none;z-index:2;opacity:0;background:radial-gradient(ellipse at center,transparent 42%,#c6373766 86%,#992324b3 100%);transition:opacity .14s}
+#damageFlash.active{opacity:.72}
+#crosshair{width:18px;height:18px;opacity:.9}
+#crosshair i{width:16px;height:1px}#crosshair b{height:16px;width:1px}
