@@ -24,10 +24,10 @@ import {
 } from './orders.js?v=1.3.0';
 import {
   careerState, syncMissions, currentMission, unclaimed, claim, level, packTime, settleAway
-} from './career.js?v=1.5.0';
+} from './career.js?v=1.5.1';
 import {
   drawCareer, book, mapPanel, awayPanel, celebrate, productionPanel, updateClocks
-} from './guidebook.js?v=1.5.0';
+} from './guidebook.js?v=1.5.1';
 const $ = id => document.getElementById(id),
   clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   sum = o => Object.values(o).reduce((a, b) => a + b, 0),
@@ -565,12 +565,12 @@ function reportHealth(e,n,injury){
 function healthBed(e,n){const occupied=new Set([...staffActors.values()].filter(v=>v!==n&&['toClinic','bed'].includes(v.stage)).map(v=>v.bed));let i=beds.findIndex((_,i)=>!occupied.has(i));if(i<0){n.stage='waitingCare';n.timer=3;return}n.bed=i;if(!setGoal(n,beds[i].approach,'toClinic')){n.stage='waitingCare';n.timer=3}}
 function workAvailable(e){return e.health==='正常'}
 const clinicTarget=targets.find(t=>t.type==='clinic');
-let playerShower=null, fightClock=0, lastFight=-90, careLeft=0;
+let playerShower=null, fightClock=0, lastFight=-90, careLeft=S.downed?Math.max(0,+S.playerCare||0):0;
 function speak(n,text,seconds=4){n.speech=text;n.speechUntil=S.play+seconds}
 function freeShower(){return showers.find(t=>t!==playerShower&&![...staffActors.values()].some(n=>n.shower===t&&['toShower','shower'].includes(n.stage)))}
 function startShower(t){if(S.downed||!canAct()||riding)return;if(!t||[...staffActors.values()].some(n=>n.shower===t&&['toShower','shower'].includes(n.stage))){toast('该淋浴间正在使用，请换一间');return}stopAutomatic();guided=null;playerShower=t;action='shower';actionTime=5;toast('淋浴清洁中 · 5 秒');}
 function playerKnockdown(){if(S.downed)return;S.hp=0;S.downed=true;S.playerCare=0;careLeft=0;action='';actionTime=0;playerShower=null;resting=recovering=riding=false;stopAutomatic();guided=null;holdPack=null;toast('你被击倒了！可爬行或点一键救治',true);save()}
-function playerClinic(){if(!S.downed){if(!S.bankrupt)openModal('health');return}stopAutomatic();guided=null;action='';if(!clinicTarget)return;const p=nodes[nearestNode(clinicTarget.x,clinicTarget.z)];if(!p)return;player.root.position.set(p.x,0,p.z);careLeft=8;S.playerCare=8;toast('已送医 · 8 秒恢复，医疗费 $10');cost(1000);save()}
+function playerClinic(){if(careLeft>0)return;if(!S.downed){if(!S.bankrupt)openModal('health');return}stopAutomatic();guided=null;action='';if(!clinicTarget)return;const p=nodes[nearestNode(clinicTarget.x,clinicTarget.z)];if(!p)return;player.root.position.set(p.x,0,p.z);careLeft=8;S.playerCare=8;toast('已送医 · 8 秒恢复，医疗费 $10');cost(1000);save()}
 function punch(){if(!canAct()||riding||S.downed||!$('modal').hidden)return;stopAutomatic();guided=null;const p=player.root.position;
  const closest=[...staffActors.entries()].filter(([id,n])=>S.staff.some(e=>e.id===id&&workAvailable(e))&&n.stage!=='shower'&&Math.hypot(n.a.root.position.x-p.x,n.a.root.position.z-p.z)<1.45).sort((a,b)=>Math.hypot(a[1].a.root.position.x-p.x,a[1].a.root.position.z-p.z)-Math.hypot(b[1].a.root.position.x-p.x,b[1].a.root.position.z-p.z))[0];
  action='punch';actionTime=.52;S.energy=Math.max(0,S.energy-2);
@@ -602,7 +602,7 @@ function updateStaff(dt){
   if(e.health!=='正常'){
    if(!['fallen','toClinic','bed','waitingCare'].includes(n.stage)){releaseStaff(n);n.stage='fallen';n.timer=1}
    if(n.stage==='fallen'){n.timer-=dt;pose(a,'fallen',dt);if(n.timer<=0)healthBed(e,n);continue}
-   if(n.stage==='waitingCare'){n.timer-=dt;pose(a,'idle',dt);if(n.timer<=0)healthBed(e,n);continue}
+   if(n.stage==='waitingCare'){n.timer-=dt;pose(a,e.health==='冲突受伤 · 击倒'?'fallen':'idle',dt);if(S.play>=e.recoverAt){e.health='正常';e.energy=90;n.stage='idle';n.bed=null;save()}else if(n.timer<=0)healthBed(e,n);continue}
    if(n.stage==='bed'){pose(a,'bed',dt);if(S.play>=e.recoverAt){e.health='正常';e.energy=95;e.mood=Math.max(65,e.mood);a.root.position.set(beds[n.bed].approach.x,0,beds[n.bed].approach.z);n.stage='idle';n.bed=null;toast(e.name+' 已康复返岗');save()}continue}
   }
   if(n.stage==='toClinic'&&!n.path.length){const bed=beds[n.bed];a.root.position.set(bed.x,.08,bed.z);a.root.rotation.y=bed.angle;n.stage='bed';pose(a,'bed',dt);continue}
@@ -769,6 +769,7 @@ function massage() {
 }
 
 function food() {
+  if(S.downed)return;
   if (S.cash < 200) {
     toast('咖啡和盒饭需要 $2');
     return
@@ -780,6 +781,7 @@ function food() {
 }
 
 function rest() {
+  if(S.downed)return;
   holdPack = null;
   guided = null;
   if (resting) {
@@ -1274,7 +1276,7 @@ function travelTo(id) {
 }
 
 function objective() {
-  if (S.bankrupt || resting || recovering || riding || action === 'massage') return null;
+  if (S.bankrupt || S.downed || resting || recovering || riding || ['massage','shower','punch'].includes(action)) return null;
   if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade'||guided?.target.type==='shower') return guided.target;
   const job = nextJob(S, player.root.position);
   if (job === 'warehouse') return bay;
@@ -1689,7 +1691,7 @@ function ui(now = Date.now()) {
     hint = '休息中  ·  体力恢复';
     sub = '再按休息键起身'
   }
-  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade') {
+  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade'||guided?.target.type==='shower') {
     hint = '前往' + guided.target.name;
     sub = '到达后打开面板';
   }
@@ -1808,7 +1810,7 @@ function update(dt) {
   if (holdPack !== null && !action) pack();
   let mode = moving ? 'walk' : pickPose ? 'pick' : 'idle';
   if(action==='punch')mode='punch';if(action==='shower')mode='shower';
-  if(S.downed){mode=moving?'crawl':'fallen';if(careLeft>0){careLeft=Math.max(0,careLeft-dt);S.playerCare=careLeft;if(!careLeft){S.downed=false;S.hp=100;S.energy=90;S.playerCare=0;toast('救治完成，恢复行动');save()}}}
+  if(S.downed){resting=recovering=false;mode=moving?'crawl':'fallen';if(careLeft>0){careLeft=Math.max(0,careLeft-dt);S.playerCare=careLeft;if(!careLeft){S.downed=false;S.hp=100;S.energy=90;S.playerCare=0;toast('救治完成，恢复行动');save()}}}
   hygieneEffects(player,S.hygiene,S.play*1000);
   for(const t of showers){t.waterFX.visible=playerShower===t||[...staffActors.values()].some(n=>n.stage==='shower'&&n.shower===t)}
   if (!moving && action === 'pack') mode = 'pack';
@@ -1899,7 +1901,7 @@ function frame(dt, now) {
 }
 const bubbleLayer=$('speechLayer'),bubbleEls=new Map(),speechPos=new T.Vector3();
 function drawSpeech(){camera.updateMatrixWorld();for(const [id,n] of staffActors){let el=bubbleEls.get(id);if(!el){el=document.createElement('div');el.className='speechBubble';bubbleLayer.appendChild(el);bubbleEls.set(id,el)}const p=n.a.root.position;if(!n.speech||S.play>=n.speechUntil||!n.a.root.visible||distance(camera.position,p)>9){el.hidden=true;continue}speechPos.set(p.x,p.y+1.94,p.z).project(camera);if(speechPos.z<-1||speechPos.z>1||Math.abs(speechPos.x)>1.1||Math.abs(speechPos.y)>1.1){el.hidden=true;continue}el.hidden=false;el.textContent=n.speech;el.style.left=((speechPos.x*.5+.5)*100)+'%';el.style.top=((.5-speechPos.y*.5)*100)+'%'}for(const [id,el] of bubbleEls)if(!staffActors.has(id)){el.remove();bubbleEls.delete(id)}}
-if(S.downed&&S.playerCare>0){S.playerCare=0;}
+if(S.downed&&careLeft>0&&clinicTarget){const spot=nodes[nearestNode(clinicTarget.x,clinicTarget.z)];if(spot)player.root.position.set(spot.x,0,spot.z)}
 let last = performance.now();
 
 function loop(now) {
