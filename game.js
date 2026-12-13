@@ -1304,6 +1304,7 @@ addEventListener('blur', () => {
 });
 addEventListener('pagehide', save);
 document.addEventListener('visibilitychange', () => {
+  last = performance.now();
   if (document.hidden) {
     cancelInput();
     save()
@@ -1378,7 +1379,8 @@ function ui() {
   $('energy').style.background = S.energy < 16 ? '#ff8f77' : '#71dfb1';
   $('summary').textContent = Math.round(S.energy) + '%';
   $('day').textContent = '第 ' + S.day + ' 天';
-  const bagging = !left.length || seated;
+  // Keep all four completed counts visible until the packing action is available.
+  const bagging = seated && held > 0;
   $('orderhead').textContent = (bagging ? '打包单' : '拣货单') + '  #' + String(S.orders + 1).padStart(2, '0');
   $('count').textContent = (bagging ? packed : picked) + ' / ' + total;
   const rows = Object.keys(o.need).map(k => {
@@ -1430,7 +1432,7 @@ function ui() {
   if (seated) {
     button = '起身';
     hint = held ? '长按连续打包  ·  每件 $1' : '起身去仓库拣货';
-    sub = held ? '待打包 ' + held + ' 件  ·  本单已打包 ' + packed + ' 件' : '下一单共 ' + total + ' 件'
+    sub = held ? '待打包 ' + held + ' 件  ·  本单已打包 ' + packed + ' 件' : (packed ? '还差 ' + (total - picked) + ' 件' : '下一单共 ' + total + ' 件')
   }
   if (resting) {
     hint = '休息中  ·  体力恢复';
@@ -1617,11 +1619,14 @@ let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
   if (renderer.software && now - last < 32) return;
-  const dt = Math.max(0, Math.min((now - last) / 1000, .10));
+  // Simulate the whole visible interval, in short steps so slow frames
+  // neither slow down the conveyor nor let a player walk through walls.
+  const elapsed = Math.min(.65, Math.max(0, (now - last) / 1000));
   last = now;
   if (document.hidden || !$('modal').hidden) return;
-  update(dt);
-  frame(dt, now);
+  const steps = Math.max(1, Math.ceil(elapsed / .04));
+  for (let i = 0; i < steps && $('modal').hidden; i++) update(elapsed / steps);
+  frame(elapsed, now);
 }
 addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight);
@@ -1635,4 +1640,5 @@ frame(0, performance.now());
 $('loading').hidden = true;
 if (offline > 0) toast('离线收益 +' + money(offline) + '（最多4小时）', true);
 save();
+last = performance.now();
 requestAnimationFrame(loop);
