@@ -101,8 +101,10 @@ export function awayPanel(s, r, btn) {
 
 export function mapPanel(p, btn) {
   // Same scale on both axes. Walking out of the studio is up, physical right is right.
-  const X = x => 20 + (9 - x)*12, Y = z => 14 + (15-z)*12;
+  const X = x => 20 + (14 - x)*12, Y = z => 14 + (15-z)*12;
   const areas = [
+    [9,13.9,5.7,13,'#427369','员工医务室','3 个床位'],
+    [9,13.9,-1.7,5.7,'#526779','休息室','员工补能'],
     [-17,-1,workshop.z,15,'#385971','生产车间','按款生产 · 设备升级'],
     [-1,9,5,15,'#3b5563','物流发货','跨境物流'],
     [-1,9,0,5,'#57584f','公共走廊',''],
@@ -120,11 +122,11 @@ export function mapPanel(p, btn) {
   }).join('');
   const doors = [studio,workshop,{x:4,z:5,width:2.2},{x:bay.x,z:0,width:bay.right-bay.left}]
     .map(({x,z,width})=>'<rect x="'+(X(x)-width*6)+'" y="'+(Y(z)-2)+'" width="'+width*12+'" height="4" fill="#9feecf"/>').join('')
-    + offices.map(({x,z,width})=>'<rect x="'+(X(x)-2)+'" y="'+(Y(z)-width*6)+'" width="4" height="'+width*12+'" fill="#9feecf"/>').join('');
+    + [{x:9,z:3,width:2.2},{x:9,z:7.5,width:3.6},...offices].map(({x,z,width})=>'<rect x="'+(X(x)-2)+'" y="'+(Y(z)-width*6)+'" width="4" height="'+width*12+'" fill="#9feecf"/>').join('');
   const a = X(studio.x), b = Y(offices[0].z), c = X(officeWall)-6, d = Y(offices[1].z);
   return '<div class="card paths" style="margin-top:0">' + btn('看厂区实景','tour:0',false,'prize') + btn('3D 俯视','tour:4') +
     btn('去 1 号台','route:1') + btn('去 2 号台','route:2') + btn('去生产车间','route:shop') + '</div>' +
-    '<svg viewBox="0 0 352 340" style="width:100%;height:auto;max-height:50vh;background:#152431;border-radius:12px;stroke:none;fill:white;font-size:12px;text-anchor:middle">' +
+    '<svg viewBox="0 0 410 340" style="width:100%;height:auto;max-height:50vh;background:#152431;border-radius:12px;stroke:none;fill:white;font-size:12px;text-anchor:middle">' +
     svg + doors + '<path d="M'+a+' '+(Y(0)+9)+' V'+b+' H'+c+' M'+a+' '+b+' V'+d+' H'+c+'" fill="none" stroke="#ffcf78" stroke-dasharray="3 4" stroke-width="2"/>' +
     [b,d].map(y=>'<path d="M'+(c-4)+' '+(y-4)+' l5 4 -5 4" stroke="#ffcf78" fill="none"/>').join('') +
     '<text x="284" y="245" fill="#ffcf78" font-weight="bold">出门右转 90°</text><text x="284" y="266" font-size="11">近 1 号 · 远 2 号</text>' +
