@@ -19,7 +19,7 @@ export function softwareRenderer(T) {
     screenH = 0,
     ratio = 1,
     dirty = true,
-    buffer, pixels, depth, backdrop, staticZ, fx, fy;
+    buffer, pixels, pixelWords, depth, backdrop, staticZ, fx, fy;
   let eyeX, eyeY, eyeZ, near = .05;
   let vtx = new Float32Array(2048 * 8);
   const cut = new Float32Array(4 * 8);
@@ -35,6 +35,7 @@ export function softwareRenderer(T) {
     canvas.style.height = h + 'px';
     buffer = context.createImageData(width, height);
     pixels = buffer.data;
+    pixelWords = new Uint32Array(pixels.buffer,pixels.byteOffset,width*height);
     depth = new Float32Array(width * height);
     backdrop = new Uint8ClampedArray(pixels.length);
     staticZ = new Float32Array(depth.length);
@@ -318,7 +319,13 @@ export function softwareRenderer(T) {
       fx = width * .5 * camera.projectionMatrix.elements[0];
       fy = height * .5 * camera.projectionMatrix.elements[5];
       near = camera.near;
-      pixels.fill(255);
+      // Keep the same background as WebGL, including the cutaway floor plan.
+      const rgb = scene.background?.getHex?.(T.SRGBColorSpace) ?? 0xffffff;
+      pixels[0] = rgb >> 16;
+      pixels[1] = (rgb >> 8) & 255;
+      pixels[2] = rgb & 255;
+      pixels[3] = 255;
+      pixelWords.fill(pixelWords[0]);
       depth.fill(0);
       for (let o of fixed) paint(o);
       backdrop.set(pixels);

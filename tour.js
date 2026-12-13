@@ -2,10 +2,10 @@ import {studio,workshop,offices} from './plan.js?v=1.4.0';
 
 // Eye-level cameras share the live scene. The overview clips the roof at 2.42 m.
 const views = [
-  ['工作室门口','正对生产车间，向右转就是 1 号雇佣台',-5.27,-.14,-6.26,5,1.65,68],
+  ['工作室门口','正对生产车间，向右转就是 1 号雇佣台',-5.86,-.16,-7.94,5,1.62,68],
   ['右侧玻璃办公室','1 号靠近工作室，2 号靠近生产车间',-4.48,.2,-8.98,3.78,1.42,62],
-  ['从车间回望','左侧先是 2 号、再是 1 号，前面是工作室和仓库',-5.2,9.24,-5.85,.03,1.47,74],
-  ['生产车间','每个机位负责一个款号，开工后亮起黄灯',-5.35,9.81,-5.35,14.5,1.58,61],
+  ['从车间回望','左侧先是 2 号、再是 1 号，前面是工作室和仓库',-5.2,9.83,-6.9,.03,1.33,75],
+  ['生产车间','每个机位负责一个款号，开工后亮起黄灯',-5.4,9.86,-9.98,12.65,1.31,68],
   ['全厂俯视','从工作室出发，直走去生产，右转去招聘']
 ];
 // A narrower frame needs a different position to keep both door signs in view.
@@ -84,8 +84,10 @@ export function createTour(T, $, scene, onClose) {
       if ($('tourPins').innerHTML!==labels) $('tourPins').innerHTML=labels;
     } else {
       camera.near=.055;
-      const [x,z,tx,tz,th,fov]=camera.aspect<1.26?portrait[index]:views[index].slice(2);
-      camera.fov=camera.aspect<1.26?Math.max(67,2*Math.atan(Math.tan(fov*Math.PI/360)*.47/camera.aspect)*180/Math.PI):fov;
+      const narrow = camera.aspect<1.26;
+      const [x,z,tx,tz,th,fov]=narrow?portrait[index]:views[index].slice(2);
+      const width = narrow ? Math.tan(fov*Math.PI/360)*.47 : [1.09,.84,1.59,.9][index];
+      camera.fov=Math.max(narrow?67:fov,2*Math.atan(width/camera.aspect)*180/Math.PI);
       camera.up.copy(up);
       camera.position.set(x,1.67,z);
       camera.lookAt(tx,th,tz);

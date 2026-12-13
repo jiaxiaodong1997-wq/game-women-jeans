@@ -1,4 +1,4 @@
-import {createTour} from './tour.js?v=1.4.0';
+import {createTour} from './tour.js?v=1.4.1';
 import {startBatch, completeBatches, queueShortage, shortage, countdown, nextFinish} from './production.js?v=1.4.0';
 import {insideFactory} from './plan.js?v=1.4.0';
 import * as T from './vendor/three.module.min.js';
@@ -313,7 +313,7 @@ function initRenderer() {
   }
   return null;
 }
-const renderer = initRenderer() || (await import('./software.js?v=1.3.0')).softwareRenderer(T);
+const renderer = initRenderer() || (await import('./software.js?v=1.4.1')).softwareRenderer(T);
 renderer.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'high' ? 1.75 : 1.18));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = T.SRGBColorSpace;
@@ -892,7 +892,10 @@ function productionTick(now) {
     tone(792,.16);
   } else if (now-lastClock >= 200 || now < lastClock) {
     lastClock = now;
-    if (!$('modal').hidden && modalTab === 'stock') updateClocks(S,now);
+    if (!$('modal').hidden) {
+      ui(now);
+      if (modalTab === 'stock') updateClocks(S,now);
+    }
   }
 }
 
@@ -1598,7 +1601,7 @@ let lastRows = '',
     z: 100
   };
 
-function ui() {
+function ui(now = Date.now()) {
   updateFinishedBags();
   checkGoals();
   const o = S.order;
@@ -1611,7 +1614,7 @@ function ui() {
     here = inWarehouse(pos),
     short = left.length && !left.some(k => S.inventory[k] > 0);
   $('cash').textContent = money(S.cash);
-  const now = Date.now(), needed = shortage(S), urgent = needed.filter(k=>!S.production[k]);
+  const needed = shortage(S), urgent = needed.filter(k=>!S.production[k]);
   const pending = Object.values(S.production).sort((a,b)=>a.end-b.end);
   const waiting = needed.map(k=>S.production[k]).filter(Boolean).sort((a,b)=>a.end-b.end)[0];
   const next = waiting || pending[0];
