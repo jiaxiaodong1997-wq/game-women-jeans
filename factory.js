@@ -5,7 +5,7 @@ import {
 import {
   surfaces,
   floorSurface
-} from './materials.js?v=1.4.0';
+} from './materials.js?v=1.6.0';
 import {
   bay, packing
 } from './orders.js?v=1.3.0';
@@ -39,7 +39,7 @@ export function makeFactory(T, renderer, scene, SKUS) {
     fn(ctx, w, h);
     const t = new T.CanvasTexture(c);
     t.colorSpace = T.SRGBColorSpace;
-    t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    t.anisotropy = Math.min(12, renderer.capabilities.getMaxAnisotropy());
     return t
   }
   let seed = 2371;
