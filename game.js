@@ -142,6 +142,12 @@ function makeOrder(first = false) {
   S.order = newOrder(SKUS, first)
 }
 S.order = restoreOrder(S.order, SKUS);
+// Older games could roll a fault event without owning production equipment.
+if (S.event === '设备故障' && !S.broken) {
+  S.event = '正常运营';
+  S.eventUntil = 0;
+  S.eventFactor = 1;
+}
 const advancePicker = makePicker();
 const unreserved = () => SKUS.reduce((n, k) => n + surplus(S, k), 0);
 let discardSave = false;
@@ -887,14 +893,14 @@ function eventNow() {
     ['货代延误', .85],
     ['正常运营', 1],
     ['竞争对手降价', .7],
-    ['大客户订单', 2.2],
-    ['设备故障', 1]
+    ['大客户订单', 2.2]
   ];
-  let e = es[Math.floor(Math.random() * es.length)];
+  if (!S.broken && (S.equip.machine || S.equip.line || S.equip.robot)) es.push(['设备故障', 1]);
+  const e = es[Math.floor(Math.random() * es.length)];
   S.event = e[0];
   S.eventFactor = e[1];
   S.eventUntil = S.play + 60;
-  if (e[0] === '设备故障' && (S.equip.machine || S.equip.line || S.equip.robot)) S.broken = true;
+  if (e[0] === '设备故障') S.broken = true;
   toast('经营事件 · ' + S.event, true)
 }
 
@@ -1125,6 +1131,7 @@ $('body').onclick = e => {
   } else if (c === 'repair' && S.cash >= 1500) {
     cost(1500);
     S.broken = false;
+    if (S.event === '设备故障') S.event = '正常运营';
     save();
     renderModal()
   } else if (c === 'rescue' && S.bankrupt) {
@@ -1143,6 +1150,9 @@ $('body').onclick = e => {
     S.restarts++;
     S.bankrupt = false;
     S.broken = false;
+    S.event = '正常运营';
+    S.eventUntil = 0;
+    S.eventFactor = 1;
     S.cash = 0;
     S.loan = 0;
     for (const e of [...S.staff]) fire(e.id);
@@ -1658,7 +1668,7 @@ function ui() {
   $('pack').disabled = !held || resting || S.bankrupt;
   $('rest').classList.toggle('active', resting);
   $('massage').classList.toggle('active', action === 'massage');
-  $('event').textContent = S.event === '正常运营' ? '' : S.event;
+  $('event').textContent = S.broken ? '设备故障 · 经营里维修' : S.event === '正常运营' ? '' : S.event;
 }
 
 function camAllowed(origin, off) {
