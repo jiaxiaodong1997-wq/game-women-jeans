@@ -401,7 +401,8 @@ for (let i = 0; i < crew.length; i++) {
   a.root.rotation.y = c.angle;
   pose(a, 'type');
   dynamic.push(a);
-  const profile={id:'fixed-'+i,name:(c.z<0&&c.x>-9?'工作室员工':'办公室员工')+' '+(i+1),health:'正常',hp:100,mood:90};
+  const profile={id:'fixed-'+i,name:(c.z<0&&c.x>-9?'工作室员工':'办公室员工')+' '+(i+1),health:'正常',hp:100,mood:90,gait:0};
+  a.profileData=profile;
   const n={id:i,a,seat:{...c},state:'type',stage:'idle',timer:4+i*7,cycle:0,path:[],activity:null,profile,hp:100,armed:null,fixed:true,studio:c.z<0&&c.x>-9};
   fixedActors.set(profile.id,n);if(n.studio)officeActors.push(n);
 }
@@ -709,7 +710,7 @@ function fireWeapon(){
 function beginNpcShots(n,target){
  releaseStaff(n);n.armed??=attachNpcWeapon(T,world,n.a);n.armedKind=1+(Math.floor(Math.random()*3));n.armed.show(n.armedKind);n.armedTarget=target;n.stage='armed';n.armedShots=3;n.armedCooldown=.8;n.timer=5;n.shotPose=0;
 }
-function endNpcShots(n){n.armed?.show(0);n.armedTarget=null;n.stage='idle';n.shotPose=0;if(n.fixed){n.state='type';n.activity=null;n.timer=8;n.a.root.position.set(n.seat.x,0,n.seat.z);n.a.root.rotation.y=n.seat.angle}}
+function endNpcShots(n){n.armed?.show(0);n.armedTarget=null;n.stage='idle';n.shotPose=0;if(n.fixed){n.state='type';n.activity=null;n.exit=nodes[nearestNode(n.seat.x+.72,n.seat.z)];n.path=n.exit?route(n.a.root.position.x,n.a.root.position.z,n.exit.x,n.exit.z):[];n.stage='returnCare';n.timer=8}}
 function npcShots(e,n,dt){
  const a=n.a;n.timer-=dt;n.armedCooldown-=dt;n.shotPose=Math.max(0,n.shotPose-dt);
  const other=n.armedTarget==='player'?null:staffActors.get(n.armedTarget),otherE=other?S.staff.find(v=>v.id===n.armedTarget):null;
@@ -2068,7 +2069,7 @@ function drawHealthBars(){
  for(const [id,n] of [...staffActors,...fixedActors]){seen.add(id);let el=healthEls.get(id);if(!el){el=document.createElement('div');el.className='npcHealth';el.innerHTML='<span></span><i><b></b></i>';bubbleLayer.appendChild(el);healthEls.set(id,el)}
  const p=n.a.root.position,e=n.profile||S.staff.find(v=>v.id===id);
  if(!e||!n.a.root.visible||n.stage==='shower'||distance(camera.position,p)>10){el.hidden=true;continue}
- const y=['fallen','bed','toClinic'].includes(n.stage)&&e.health!=='正常'?.88:1.93;
+ const y=['fallen','waitingCare','bed','toClinic'].includes(n.stage)&&e.health!=='正常'?.88:(n.fixed&&n.state==='type'&&n.stage!=='armed'||n.stage==='rest')?1.60:1.93;
  const worldPos=new T.Vector3(p.x,p.y+y,p.z),delta=worldPos.clone().sub(camera.position),length=delta.length(),ray=new T.Ray(camera.position,delta.normalize());
  if(check||el.occluded===undefined)el.occluded=healthObstacles.some(b=>{const q=ray.intersectBox(b,hpTestPoint);return q&&q.distanceTo(camera.position)<length-.15});const obscured=el.occluded;
  const projected=worldPos.project(camera);if(obscured||projected.z<-1||projected.z>1||Math.abs(projected.x)>1||Math.abs(projected.y)>1){el.hidden=true;continue}
