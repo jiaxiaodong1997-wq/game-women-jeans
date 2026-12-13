@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import {
   makeFactory
-} from './factory.js?v=1.3.0';
+} from './factory.js?v=1.3.1';
 import {
   people
 } from './people.js?v=1.3.0';

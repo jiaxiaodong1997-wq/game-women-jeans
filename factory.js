@@ -564,7 +564,7 @@ export function makeFactory(T, renderer, scene, SKUS) {
     targets.push({type: 'hire', office: n, x, z: -.96, name: n + ' 号雇佣台'});
     for (const side of [-1, 1]) box(x + side * .82, .007, -.65, .04, .007, 1.38, M.tape);
     box(x, .007, -1.34, 1.68, .007, .04, M.tape);
-    plaque('0' + n, n === 1 ? '招聘 · 普通员工' : '招聘 · 老师傅', x, 2.94, -.11, 1.95, Math.PI);
+    plaque('0' + n, n === 1 ? '招聘 · 普通员工' : '招聘 · 老师傅', 'EXIT  /  MAIN HALL', x, 2.94, -.11, 1.95, Math.PI);
   }
   targets.push({type: 'office', x: -11, z: -8.58, name: '经营中心'},
     {type: 'food', x: -15, z: -8.58, name: '补能站'});
