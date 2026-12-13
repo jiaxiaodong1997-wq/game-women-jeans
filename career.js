@@ -162,7 +162,7 @@ export function settleAway(s, now, skus) {
       report.cost += added.length * batchCost;
     }
     const o = s.order;
-    const canPack = Object.values(o.ready).some(n => n > 0) || missing(o).some(k => s.inventory[k]>0);
+    const canPack = !s.downed && (Object.values(o.ready).some(n => n > 0) || missing(o).some(k => s.inventory[k]>0));
     if (!canPack) work = 0;
     const rate = Math.round((s.equip.bench ? 3000 : 3500) / (1+boost(s)/100));
     const bagAt = canPack ? t + Math.max(1,rate-work) : Infinity;
@@ -182,6 +182,7 @@ export function settleAway(s, now, skus) {
       if (packOne(o)) {
         report.packed++;
         s.manual++;
+        s.hygiene=Math.max(0,(s.hygiene??100)-3.2);
         s.cash += 100;
         s.gross += 100;
         if (Object.keys(o.need).every(k => o.need[k] === o.packed[k])) {
