@@ -447,6 +447,7 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
   floor.rotation.x = -Math.PI / 2;
   floor.position.z = 2;
   scene.add(floor);
+  if (renderer.software) return camera => renderer.render(scene, camera);
   const last = new T.Vector3(1e3, 0, 0),
     rot = new T.Quaternion();
   let next = 0,

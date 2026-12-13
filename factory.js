@@ -4,7 +4,7 @@ import {
 import {
   surfaces,
   floorSurface
-} from './materials.js';
+} from './materials.js?v=1.1.1';
 import {
   bay
 } from './orders.js';

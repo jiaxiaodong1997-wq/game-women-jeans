@@ -1,7 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import {
   makeFactory
-} from './factory.js';
+} from './factory.js?v=1.1.1';
 import {
   people
 } from './people.js';
@@ -145,7 +145,8 @@ function save() {
       if (n.reserved && n.sku) {
         v.inventory[n.sku]++;
         v.demand++
-      } localStorage.setItem(SAVE, JSON.stringify(v))
+      }
+    localStorage.setItem(SAVE, JSON.stringify(v))
   } catch (e) {}
 }
 
@@ -248,10 +249,18 @@ function milestones() {
 const scene = new T.Scene();
 scene.background = new T.Color(0xdce5ec);
 scene.fog = new T.FogExp2(0xd3d7d6, .023);
-const renderer = new T.WebGLRenderer({
-  antialias: true,
-  powerPreference: 'high-performance'
-});
+function initRenderer() {
+  const canvas = document.createElement('canvas');
+  const opts = { antialias: true, alpha: false, powerPreference: 'high-performance' };
+  try {
+    const context = canvas.getContext('webgl2', opts);
+    if (context) return new T.WebGLRenderer({ canvas, context, ...opts });
+  } catch (e) {
+    console.warn('3D compatibility mode', e);
+  }
+  return null;
+}
+const renderer = initRenderer() || (await import('./software.js')).softwareRenderer(T);
 renderer.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'high' ? 1.75 : 1.18));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = T.SRGBColorSpace;
@@ -1018,7 +1027,7 @@ function renderModal() {
       + (15 + (player.root.position.x + 9) / 18 * 330) + '" cy="' + (15 + (player.root.position.z + 11) / 26 * 270) +
       '" r="5" fill="#ffd46a" stroke="white"/></svg><p>黄点为当前位置。走进仓库即可自动拣齐整单，随后到工作区坐下打包。</p>'
   } else if (t === 'settings') {
-    b = card('画质', '普通画质使用缓存阴影。高画质提高画面和地面反射的分辨率。', btn(S.quality === 'high' ? '切换普通' : '切换高画质', 'quality'));
+    b = card('画质', renderer.software ? '当前使用兼容模式，光影简化。高画质可提高分辨率。' : '普通画质使用缓存阴影。高画质提高画面和地面反射的分辨率。', btn(S.quality === 'high' ? '切换普通' : '切换高画质', 'quality'));
     b += card('音效', S.sound ? '已开启' : '已关闭', btn('切换', 'sound'));
     b += card('存档', '自动保存至本机浏览器；不跨设备同步。', btn('立即保存', 'save'));
     b += card('新游戏', '清除本机进度并重新开始。', btn('重置', 'reset', false, 'danger'))
@@ -1607,6 +1616,7 @@ let last = performance.now();
 
 function loop(now) {
   requestAnimationFrame(loop);
+  if (renderer.software && now - last < 32) return;
   const dt = Math.max(0, Math.min((now - last) / 1000, .10));
   last = now;
   if (document.hidden || !$('modal').hidden) return;

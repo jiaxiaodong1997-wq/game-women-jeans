@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#122431">
-  <title>牛仔帝国 · V1.1</title>
+  <title>牛仔帝国 · V1.1.1</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./factory.css?v=1.1">
+  <link rel="stylesheet" href="./factory.css?v=1.1.1">
 </head>
 <body>
 <div id="scene"></div>
@@ -48,13 +48,13 @@
   <div class="head"><span id="modalTitle">经营中心</span><button id="close">关闭 ×</button></div>
   <div class="tabs" id="tabs"></div><div class="body" id="body"></div>
 </div></div>
-<div id="loading"><div><b>牛仔帝国</b><span>DENIM EMPIRE &nbsp; / &nbsp; V1.1</span><div class="thread"></div><p>正在布置工厂 · 建议横屏</p></div></div>
+<div id="loading"><div><b>牛仔帝国</b><span>DENIM EMPIRE &nbsp; / &nbsp; V1.1.1</span><div class="thread"></div><p>正在布置工厂 · 建议横屏</p></div></div>
 <script type="module">
- import('./game.js?v=1.1').catch(error=>{
+ import('./game.js?v=1.1.1').catch(error=>{
    console.error(error);
    const loader=document.getElementById('loading');
    loader.hidden=false;
-   loader.textContent='工厂未能载入，请使用支持 WebGL 的浏览器刷新重试。';
+   loader.textContent='工厂资源加载失败，请刷新页面重试。';
  });
 </script>
 </body></html>
