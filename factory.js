@@ -215,13 +215,13 @@ export function makeFactory(T, renderer, scene, SKUS) {
     box(x+.096, 1.16, left-.63, .012, 1.02, 1.2, M.frost);
     pipe(x+.17, 1.14, left-.18, .032, .56, M.silver);
     for (const y of [.923,1.357]) pipe(x+.13, y, left-.18, .022, .097, M.metal, 'x');
-    plaque('0'+n, n+' 号雇佣台', n===1?'HIRING  /  TEAM':'HIRING  /  MASTERS',
+    plaque('0'+n, n+' 号雇佣台', n===1?'HIRING  /  TEAM':'FULL-SERVICE PACKING',
       x+.105, 2.955, z, 1.96, Math.PI/2);
-    plaque('0'+n, n===1?'招聘 · 普通员工':'招聘 · 老师傅', 'EXIT  /  MAIN HALL',
+    plaque('0'+n, n===1?'招聘 · 普通员工':'全托打包区', 'EXIT  /  MAIN HALL',
       x-.11, 2.955, z, 1.93, -Math.PI/2);
     for (const side of [-1,1]) box(x-.7,.007,z+side*.8,1.38,.007,.034,M.tape);
     box(x-1.39,.007,z,.034,.007,1.63,M.tape);
-    targets.push({type:'hire', office:n, x:x-.94, z, name:n+' 号雇佣台'});
+    targets.push({type:'hire', office:n, x:x-.94, z, name:n===1?'1 号雇佣台':'2 号雇佣台 · 全托打包区'});
   }
   wall(9,-4.55,.14,12.9);
   wall(9,4.95,.14,1.5);
@@ -612,18 +612,22 @@ export function makeFactory(T, renderer, scene, SKUS) {
   box(-1.52, 1.02, -10.38, .54, 2.04, .49, M.desk, true);
   for (let j = 0; j < 13; j++) box(-1.52, 1.87 - j * .032, -10.12, .459, .017, .035, M.metal);
   plant(-6.353, 0, -10.163, 2.7);
-  // Four desks in the near office, two master workers in the far office.
-  for (const x of [-11.16, -13.41]) {
-    for (const dz of [-1.18,1.18]) officeDesk(x, offices[0].z+dz, -Math.PI/2, false, 1.36);
-    officeDesk(x, offices[1].z+1.16, -Math.PI/2, true, 1.41);
-  }
-  for (const {n,z} of offices) {
-    targets.push({type:n===1?'office':'food',x:-15.12,z,name:n===1?'经营中心':'补能站'});
-    table(-16.06,z,.8,2.12);
-    if (n===1) monitor(-16.06,z,Math.PI/2);
-    else for (let i=0;i<4;i++) pipe(-16.06,.91,z-.56+i*.35,.13,.18,M.paper);
-    plaque('0'+n,n===1?'经营中心':'补能站',n===1?'OPERATIONS':'CAFÉ',-16.77,2.3,z,1.8,Math.PI/2);
-  }
+  // Keep hiring office 1 unchanged; office 2 is a dedicated bulk packing hall.
+  for (const x of [-11.16, -13.41]) for (const dz of [-1.18,1.18]) officeDesk(x, offices[0].z+dz, -Math.PI/2, false, 1.36);
+  const fullZ=offices[1].z,fullX=-13.05;
+  table(fullX,fullZ,4.65,1.16);
+  for(let i=0;i<8;i++){const x=fullX-1.99+i*.56;pile(x,.82,fullZ-.23,5+i%3,i,.92);pile(x,.82,fullZ+.25,4+i%4,i,.87,true)}
+  for(let i=0;i<3;i++){carton(-16.15,5.35+i*1.52,2+i%2);pile(-16.15,1.15+(i%2)*.57,5.35+i*1.52,3+i,2,.80,true)}
+  sack(-15.66,8.65,.72,3,.8);
+  for(const x of [-14.05,-11.85])crew.push({x,z:fullZ+.95,angle:Math.PI,elder:true,bulk:true});
+  const fullTarget={type:'fullpack',x:fullX,z:fullZ-1.12,name:'全托批量打包台'};
+  targets.push(fullTarget);
+  plaque('02','全托批量打包区','BULK PACKING  /  30–200',-16.78,2.37,fullZ,2.62,Math.PI/2);
+  targets.push({type:'office',x:-15.12,z:offices[0].z,name:'经营中心'});
+  table(-16.06,offices[0].z,.8,2.12);monitor(-16.06,offices[0].z,Math.PI/2);
+  plaque('01','经营中心','OPERATIONS',-16.77,2.3,offices[0].z,1.8,Math.PI/2);
+  targets.push({type:'food',x:-10.05,z:8.65,name:'补能站'});
+  
   // The reference photos show a water dispenser, a blue crate and a small carton
   // at the glass pier between the two entrances.
   box(-8.62,.47,3.79,.42,.94,.40,M.desk,true);
@@ -893,7 +897,7 @@ export function makeFactory(T, renderer, scene, SKUS) {
   return {
     obs,
     targets,
-    packTarget, staffPickSpots, staffPackSpots, beds, showers,
+    packTarget, fullTarget, staffPickSpots, staffPackSpots, beds, showers,
     draw,
     wrapParcel,
     showProduction,
