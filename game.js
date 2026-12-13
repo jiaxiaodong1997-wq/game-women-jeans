@@ -320,7 +320,7 @@ function initRenderer() {
   return null;
 }
 const renderer = initRenderer() || (await import('./software.js?v=1.4.1')).softwareRenderer(T);
-if(!S.visualV2){S.quality=renderer.software?'normal':'ultra';S.visualV2=true}
+if(!S.visualV2){S.quality=renderer.software?'normal':'ultra';S.visualV2=true}if(!['normal','high','ultra'].includes(S.quality))S.quality='normal';
 function pixelRatio(){const q=S.quality==='ultra'?2.25:S.quality==='high'?1.65:1.15;return Math.min(devicePixelRatio,q,Math.sqrt(3000000/Math.max(1,innerWidth*innerHeight)))}
 renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight);
@@ -1934,7 +1934,7 @@ function update(dt) {
     mode = 'massage';
     S.energy = Math.min(100, S.energy + dt * 30)
   }
-  player.carry.visible = !S.downed&&action!=='shower'&&action!=='punch'&&mode !== 'pack' && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
+  player.carry.visible = !S.downed&&!['shower','punch','shoot','bow'].includes(action)&&mode !== 'pack' && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
   const armed=S.weapon>0&&!S.downed&&!resting&&!recovering&&!riding&&!player.carry.visible&&['idle','walk','shoot','bow'].includes(mode);arsenal.show(armed?S.weapon:0);if(armed&&mode==='idle')mode=S.weapon===3?'bow':'aim';pose(player, mode, dt);arsenal.update(dt);
   const progress = action === 'pack' ? 1 - actionTime / packDuration : 0;
   world.wrapParcel(progress, mode === 'pack' ? player.root : null);
@@ -2012,15 +2012,16 @@ function frame(dt, now) {
   updateVisualShadows(now);draw(camera, now, S.quality);drawSpeech();drawHealthBars();
 }
 const bubbleLayer=$('speechLayer'),bubbleEls=new Map(),speechPos=new T.Vector3(),healthEls=new Map();
+const healthObstacles=obs.map(o=>new T.Box3(new T.Vector3(o.x-o.w/2,0,o.z-o.d/2),new T.Vector3(o.x+o.w/2,o.h??2.8,o.z+o.d/2)));let hpOcclusionAt=0;const hpTestPoint=new T.Vector3();
 function drawSpeech(){camera.updateMatrixWorld();const speaking=new Map([...staffActors,...officeActors.map(o=>['office-'+o.id,o])]);for(const [id,n] of speaking){let el=bubbleEls.get(id);if(!el){el=document.createElement('div');el.className='speechBubble';bubbleLayer.appendChild(el);bubbleEls.set(id,el)}const p=n.a.root.position;if(!n.speech||S.play>=n.speechUntil||!n.a.root.visible||distance(camera.position,p)>9){el.hidden=true;continue}speechPos.set(p.x,p.y+1.94,p.z).project(camera);if(speechPos.z<-1||speechPos.z>1||Math.abs(speechPos.x)>1.1||Math.abs(speechPos.y)>1.1){el.hidden=true;continue}el.hidden=false;el.textContent=n.speech;el.style.left=((speechPos.x*.5+.5)*100)+'%';el.style.top=((.5-speechPos.y*.5)*100)+'%'}for(const [id,el] of bubbleEls)if(!speaking.has(id)){el.remove();bubbleEls.delete(id)}}
 function drawHealthBars(){
- camera.updateMatrixWorld();const seen=new Set();
+ camera.updateMatrixWorld();const seen=new Set(),now=performance.now(),check=now>=hpOcclusionAt;if(check)hpOcclusionAt=now+110;
  for(const [id,n] of staffActors){seen.add(id);let el=healthEls.get(id);if(!el){el=document.createElement('div');el.className='npcHealth';el.innerHTML='<span></span><i><b></b></i>';bubbleLayer.appendChild(el);healthEls.set(id,el)}
  const p=n.a.root.position,e=S.staff.find(v=>v.id===id);
  if(!e||!n.a.root.visible||n.stage==='shower'||distance(camera.position,p)>10){el.hidden=true;continue}
  const y=['fallen','bed','toClinic'].includes(n.stage)&&e.health!=='正常'?.88:1.93;
  const worldPos=new T.Vector3(p.x,p.y+y,p.z),delta=worldPos.clone().sub(camera.position),length=delta.length(),ray=new T.Ray(camera.position,delta.normalize());
- const obscured=obs.some(o=>{const b=new T.Box3(new T.Vector3(o.x-o.w/2,0,o.z-o.d/2),new T.Vector3(o.x+o.w/2,o.h??2.8,o.z+o.d/2));const q=ray.intersectBox(b,new T.Vector3());return q&&q.distanceTo(camera.position)<length-.15});
+ if(check||el.occluded===undefined)el.occluded=healthObstacles.some(b=>{const q=ray.intersectBox(b,hpTestPoint);return q&&q.distanceTo(camera.position)<length-.15});const obscured=el.occluded;
  const projected=worldPos.project(camera);if(obscured||projected.z<-1||projected.z>1||Math.abs(projected.x)>1||Math.abs(projected.y)>1){el.hidden=true;continue}
  el.hidden=false;el.style.left=((projected.x*.5+.5)*100)+'%';el.style.top=((.5-projected.y*.5)*100)+'%';el.firstElementChild.textContent=e.name+' '+Math.round(n.hp??100);el.lastElementChild.firstElementChild.style.width=clamp(n.hp??100,0,100)+'%';
  }
