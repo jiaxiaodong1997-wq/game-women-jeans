@@ -7,7 +7,7 @@ const insideFactory=(x,z)=>oldInside(x,z)&&(x<=9||(x<13.85&&z>-1.65&&z<12.95));
 import * as T from './vendor/three.module.min.js';
 import {
   makeFactory
-} from './factory.js?v=1.6.0';
+} from './factory.js?v=1.6.4';
 import {
   people
 } from './people.js?v=1.6.0';
@@ -97,7 +97,7 @@ function fresh() {
     introSeen: false,
     effects: true,
     manual: 0,
-    auto: 0,
+    auto: 0, fullPacked:0, fullOrders:0, fullNext:60,
     gross: 0,
     expense: 0,
     orders: 0,
@@ -370,7 +370,7 @@ const world = makeFactory(T, renderer, scene, SKUS);
 const {
   obs,
   targets,
-  packTarget, staffPickSpots, staffPackSpots, beds, showers,
+  packTarget, fullTarget, staffPickSpots, staffPackSpots, beds, showers,
   draw,
   crew,
   fans,
@@ -403,7 +403,7 @@ for (let i = 0; i < crew.length; i++) {
   dynamic.push(a);
   const profile={id:'fixed-'+i,name:(c.z<0&&c.x>-9?'工作室员工':'办公室员工')+' '+(i+1),health:'正常',hp:100,mood:90,gait:0};
   a.profileData=profile;
-  const n={id:i,a,seat:{...c},state:'type',stage:'idle',timer:4+i*7,cycle:0,path:[],activity:null,profile,hp:100,armed:null,fixed:true,studio:c.z<0&&c.x>-9};
+  const n={id:i,a,seat:{...c},state:'type',stage:'idle',timer:4+i*7,cycle:0,path:[],activity:null,profile,hp:100,armed:null,fixed:true,studio:c.z<0&&c.x>-9,bulk:!!c.bulk};
   fixedActors.set(profile.id,n);if(n.studio)officeActors.push(n);
 }
 const upgradesVisual = {};
@@ -553,7 +553,7 @@ function updateOffice(dt){
  for(const o of fixedActors.values()){
   if(o.stage==='armed'){npcShots(o.profile,o,dt);continue}
   if(o.stage==='fallen'||o.stage==='waitingCare'||o.stage==='toClinic'||o.stage==='bed'||o.stage==='returnCare'){updateFixedCare(o,dt);continue}
-  if(!o.studio){pose(o.a,'type',dt);continue}
+  if(!o.studio){pose(o.a,o.bulk?'pack':'type',dt);continue}
   const a=o.a,p=a.root.position;
   o.timer-=dt;
   let mode='type';
@@ -688,7 +688,7 @@ function punch(){if(!canAct()||riding||S.downed||!$('modal').hidden)return;stopA
  else{n.stage='fight';n.timer=1.1;speak(n,'你看什么看？别动手！');S.hp=hitPoints(S.hp,10+Math.floor(Math.random()*13));if(S.hp===0)playerKnockdown();else toast('冲突！员工停工反击，生命 '+S.hp+'%');save()}
 }
 let lastShot=-100,hitUntil=0;
-function firstPerson(){return S.weapon>0&&!S.downed&&!resting&&!recovering&&!riding&&!automatic&&!['pack','massage','shower','jump','roll'].includes(action)&&!tour.active}
+function firstPerson(){return S.weapon>0&&!S.downed&&!resting&&!recovering&&!riding&&!automatic&&!['pack','fullpack','massage','shower','jump','roll'].includes(action)&&!tour.active}
 function cycleWeapon(){if(S.downed||riding||action)return;const old=S.weapon;S.weapon=(S.weapon+1)%WEAPONS.length;stopAutomatic();guided=null;if(!old&&S.weapon){pitch=0;viewPitch=0}toast('已装备：'+WEAPONS[S.weapon].name+(S.weapon?' · 第一人称':' · 第三人称'));save()}
 function fireWeapon(){
  if(S.weapon===0){punch();return}
@@ -800,6 +800,7 @@ function proximity() {
   let pos = player.root.position,
     best = null,
     d = 1.20;
+  if (inFullPackingArea(pos)) return fullTarget;
   if (inPackingArea(pos)) return packTarget;
   for (const t of targets) {
     if (t === packTarget) continue;
@@ -812,6 +813,17 @@ function proximity() {
   return best
 }
 
+function inFullPackingArea(p){return Math.abs(p.x-fullTarget.x)<2.3&&Math.abs(p.z-fullTarget.z)<.48}
+function fullSize(){return Math.max(30,Math.min(200,Math.floor(S.fullNext||60)))}
+function fullPack(){
+ if(!canAct()||riding||!$('modal').hidden||!inFullPackingArea(player.root.position))return;
+ const n=fullSize();if(S.energy<8){holdPack=null;toast('体力不足，先恢复体力');return}
+ if(unreserved()<n){holdPack=null;toast('全托单需要 '+n+' 件，当前可用 '+unreserved()+' 件，请先生产');return}
+ stopAutomatic();guided=null;const allocation={};let left=n;for(const k of SKUS){const q=Math.min(left,surplus(S,k));if(q){allocation[k]=q;left-=q}if(!left)break}if(left)return;
+ for(const [k,q] of Object.entries(allocation))S.inventory[k]-=q;
+ credit(n*35);S.fullPacked+=n;S.fullOrders++;S.energy=clamp(S.energy-8-n*.035,0,100);S.hygiene=dirtyAfterPack(S.hygiene,3);
+ S.fullNext=[30,50,80,100,150,200][Math.floor(Math.random()*6)];player.root.rotation.y=0;action='fullpack';actionTime=packDuration=3+Math.min(3,n/80);holdPack=null;coins(n*35);toast('全托批量完成 '+n+' 包 · 收入 '+money(n*35),true);save();uiTick=1;
+}
 function canAct() {
   return !S.bankrupt && !S.downed && !action && !resting && !recovering
 }
@@ -829,6 +841,7 @@ function use() {
     return
   }
   if (t.type === 'pack') pack();
+  else if(t.type==='fullpack')fullPack();
   else if (t.type === 'hire') {
     hireOffice = t.office;
     openModal('hire')
@@ -866,6 +879,7 @@ function updateFinishedBags() {
 
 function pack() {
   const p = player.root.position;
+  if(inFullPackingArea(p)){fullPack();return}
   if (!inPackingArea(p) || !canAct() || riding || !$('modal').hidden) return;
   if (S.energy < 2) {
     holdPack = null;
@@ -1214,11 +1228,12 @@ function renderModal() {
     if (atOffice) hireOffice = here.office;
     b = card('1 号雇佣台 · 普通员工', '4 个工位 · 每包工资 $0.18',
       btn(atOffice && here.office===1 ? '已到达' : '带我去','route:1',atOffice && here.office===1)) +
-      card('2 号雇佣台 · 老师傅', '2 位老师傅 · 每包工资 $0.22',
+      card('2 号雇佣台 · 全托打包区', '长桌批量作业 · 保留老师傅招聘 · 每包工资 $0.22',
       btn(atOffice && here.office===2 ? '已到达' : '带我去','route:2',atOffice && here.office===2));
     b += card('当前招聘：' + (hireOffice === 1 ? '普通员工' : '老师傅'), '当前 ' + S.staff.length + '/' + capacity() +
       ' 人；员工在仓库自动拣货，随后直接打包。', btn('雇佣 ' + money(hirePrice()), 'hire', !atOffice || S.staff.length >= capacity() || S
         .cash < hirePrice() || S.bankrupt));
+    b+=card('全托批量打包','每批 30–200 件 · 每件 $0.35 · 已完成 '+S.fullPacked+' 包',btn('前往全托','route:full'));
     if (!atOffice) b += '<p>工作室出门右转 90°，沿右侧玻璃墙先到 1 号雇佣台，再到 2 号。</p>';
     if (S.staff.length >= capacity()) b += card('工位已满','扩厂后多 6 个工位。',btn('去扩厂','go:overview'));
     if (S.cash < hirePrice()) b += '<p>当前现金 ' + money(S.cash) + '，还差 ' + money(hirePrice()-S.cash) + '。</p>';
@@ -1420,12 +1435,13 @@ function toggleOffline() {
 }
 
 function travelTo(id) {
-  const target = targets.find(t => id === 'shop' ? t.type === 'upgrade' : t.type === 'hire' && t.office === +id);
+  const target = targets.find(t => id==='full'?t.type==='fullpack':id === 'shop' ? t.type === 'upgrade' : t.type === 'hire' && t.office === +id);
   if (!target || S.bankrupt) return;
   $('modal').hidden = true;
   cancelInput();
   resting = riding = false;
   if (distance(player.root.position,target) <= 1.16) {
+    if(id==='full'){toast('靠近全托长桌，点击批量打包');return}
     openModal(target.type === 'hire' ? 'hire' : 'stock');
     return;
   }
@@ -1435,7 +1451,7 @@ function travelTo(id) {
 
 function objective() {
   if (S.bankrupt || S.downed || resting || recovering || riding || ['massage','shower','punch'].includes(action)) return null;
-  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade'||guided?.target.type==='shower') return guided.target;
+  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade'||guided?.target.type==='shower'||guided?.target.type==='fullpack') return guided.target;
   const job = nextJob(S, player.root.position);
   if (job === 'warehouse') return bay;
   // An existing walk ends by the parcel. A player anywhere inside the
@@ -1736,7 +1752,7 @@ for (const [id, fn] of [
 });
 $('pack').onpointerdown = e => {
   e.preventDefault();
-  if (!inPackingArea(player.root.position) || $('pack').disabled || holdPack !== null) return;
+  if ((!inPackingArea(player.root.position)&&!inFullPackingArea(player.root.position)) || $('pack').disabled || holdPack !== null) return;
   stopAutomatic();
   guided = null;
   $('pack').setPointerCapture(e.pointerId);
@@ -1787,6 +1803,7 @@ function ui(now = Date.now()) {
   $('summary').textContent = Math.round(S.energy) + '%';
   $('day').textContent = '第 ' + S.day + ' 天';
   // Keep all four completed counts visible until the packing action is available.
+  const atFull=inFullPackingArea(pos)&&!riding;
   const atBench = inPackingArea(pos) && !riding;
   const bagging = atBench && held > 0;
   $('orderhead').textContent = (bagging ? '打包单' : '拣货单') + '  #' + String(S.orders + 1).padStart(2, '0');
@@ -1837,6 +1854,7 @@ function ui(now = Date.now()) {
       vehicle: '驾驶',shower:'淋浴',clinic:'医务室'
     })[nearest.type] || '互动'
   }
+  if(atFull){hint='全托打包 · 本批 '+fullSize()+' 包';sub='累计 '+S.fullPacked+' 包 / '+S.fullOrders+' 批 · 可用库存 '+unreserved()+' 件';if(action==='fullpack'){hint='批量打包中';sub='剩余 '+Math.ceil(actionTime)+' 秒'}}
   if (riding) button = '下车';
   if (automatic && guided) {
     hint = guided.target === bay ? '自动前往仓库' : '自动前往打包区';
@@ -1850,9 +1868,9 @@ function ui(now = Date.now()) {
     hint = '休息中  ·  体力恢复';
     sub = '再按休息键起身'
   }
-  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade'||guided?.target.type==='shower') {
+  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade'||guided?.target.type==='shower'||guided?.target.type==='fullpack') {
     hint = '前往' + guided.target.name;
-    sub = '到达后打开面板';
+    sub = guided.target.type==='fullpack'?'到达后点击批量打包':'到达后打开面板';
   }
   if (action === 'massage') {
     hint = '按摩中  ·  恢复体力'
@@ -1888,8 +1906,10 @@ function ui(now = Date.now()) {
   $('interact').hidden = automatic || (!riding && (!nearest || atBench));
   $('interact').disabled = !!action || resting || S.bankrupt||S.downed;
   $('interact').textContent = button;
-  $('pack').hidden = !atBench || automatic;
-  $('pack').disabled = !held || resting || S.bankrupt || S.downed;
+  $('pack').hidden = (!atBench&&!atFull) || automatic;
+  $('pack').disabled = (atFull?(unreserved()<fullSize()||!!action):!held) || resting || S.bankrupt || S.downed;
+  $('pack').querySelector('small').textContent=atFull?'批量':'打包';
+  if(atFull)$('interact').hidden=true;
   $('rest').classList.toggle('active', resting);
   $('massage').classList.toggle('active', action === 'massage');
   $('event').style.pointerEvents='auto';$('event').style.cursor='pointer';$('event').onclick=()=>openModal('events');$('event').textContent = S.pendingEvent?'⚑ '+S.pendingEvent.name+' · 点击选择':S.broken ? '设备故障 · 经营里维修' : S.event === '正常运营' ? '' : S.event;
@@ -1962,7 +1982,7 @@ function update(dt) {
   viewPitch += (pitch - viewPitch) * (1 - Math.exp(-dt * 20));
   const moving = move(dt);
   autoPick(dt);
-  if (!inPackingArea(player.root.position)) {
+  if (!inPackingArea(player.root.position)&&!inFullPackingArea(player.root.position)) {
     holdPack = null;
     packingView = false;
   }
@@ -1972,7 +1992,7 @@ function update(dt) {
   if(S.downed){resting=recovering=false;mode=moving?'crawl':'fallen';if(!careLeft&&clinicTarget&&distance(player.root.position,clinicTarget)<1.05)playerClinic();if(careLeft>0){careLeft=Math.max(0,careLeft-dt);S.playerCare=careLeft;if(!careLeft){S.downed=false;S.hp=100;S.energy=90;S.playerCare=0;toast('救治完成，恢复行动');save()}}}
   hygieneEffects(player,S.hygiene,S.play*1000);
   for(const t of showers){t.waterFX.visible=playerShower===t||[...staffActors.values()].some(n=>n.stage==='shower'&&n.shower===t)}
-  if (!moving && action === 'pack') mode = 'pack';
+  if (!moving && ['pack','fullpack'].includes(action)) mode = 'pack';
   if (resting || recovering) {
     mode = recovering ? 'idle' : 'sit';
     S.energy = Math.min(100, S.energy + dt * 12)
@@ -1984,7 +2004,7 @@ function update(dt) {
   player.carry.visible = !S.downed&&!['shower','punch','shoot','bow'].includes(action)&&mode !== 'pack' && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
   const armed=firstPerson();if(armed){player.carry.visible=false;if(mode==='idle')mode=S.weapon===3?'bow':'aim'}arsenal.show(armed?S.weapon:0,armed);pose(player, mode, dt);arsenal.update(dt,moving);
   const progress = action === 'pack' ? 1 - actionTime / packDuration : 0;
-  world.wrapParcel(progress, mode === 'pack' ? player.root : null);
+  world.wrapParcel(progress, action==='pack'&&mode === 'pack' ? player.root : null);
   if (action === 'jump') player.g.position.y = Math.sin(Math.PI * actionTime / .68) * .65;
   if (action === 'roll') {
     const theta = (1 - actionTime / .7) * Math.PI * 2;
