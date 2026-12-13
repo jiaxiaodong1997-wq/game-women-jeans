@@ -355,3 +355,96 @@ small{font-size:11px;line-height:1.2}
 #damageFlash.active{opacity:.72}
 #crosshair{width:18px;height:18px;opacity:.9}
 #crosshair i{width:16px;height:1px}#crosshair b{height:16px;width:1px}
+
+/* V1.6.2: independent, fixed hit targets. No flex shrink or reflow when
+   a contextual action appears, and no shared space with the navigation HUD. */
+:root{
+ --key-size:clamp(40px,12vh,55px);
+ --key-gap:6px;
+ --controls-width:calc(4 * var(--key-size) + 3 * var(--key-gap));
+ --controls-height:calc(3 * var(--key-size) + 2 * var(--key-gap));
+ --joy-size:clamp(76px,24vh,120px);
+}
+.controls{display:grid;grid-template-columns:repeat(4,var(--key-size));grid-template-rows:repeat(3,var(--key-size));gap:var(--key-gap);width:var(--controls-width);height:var(--controls-height);right:0;bottom:0;align-items:stretch;justify-items:stretch;pointer-events:none;z-index:4}
+.controls .context,.controls .actions{display:contents}
+.controls button,.controls .context #interact,.controls .context #pack,.controls #weapon,.controls #punch,.controls #rescuePlayer,.controls #showerShortcut{
+ width:100%;height:100%;min-width:0;min-height:0;max-width:100%;max-height:100%;flex:none;aspect-ratio:auto;margin:0;padding:2px;border-radius:13px;line-height:1.13;white-space:normal;overflow:hidden;overflow-wrap:anywhere;text-align:center;touch-action:none;pointer-events:auto;position:relative;isolation:isolate;font-size:11px;
+}
+.controls .actions button{border-radius:50%}
+.controls button:active{transform:scale(.91)}
+.controls button svg{width:18px;height:18px;flex-shrink:0}
+.controls button small{font-size:10px}
+#rescuePlayer{grid-area:1/1}
+#showerShortcut{grid-area:1/2}
+#weapon{grid-area:1/3}
+#punch{grid-area:1/4}
+#run{grid-area:2/1}
+#jump{grid-area:2/2}
+#roll{grid-area:2/3}
+#interact{grid-area:2/4}
+#massage{grid-area:3/1}
+#food{grid-area:3/2}
+#rest{grid-area:3/3}
+#pack{grid-area:3/4}
+.controls #punch{border-radius:50%;border:2px solid #edb29b;font-size:12px}
+.controls #weapon{font-size:10px;word-break:break-all}
+.controls #pack svg{width:20px;height:20px}
+#stick{width:var(--joy-size);height:var(--joy-size);bottom:0;left:0;z-index:4}
+.objective{left:max(calc(var(--joy-size) + 10px),calc(50% - 250px));right:max(calc(var(--controls-width) + 10px),calc(50% - 250px));bottom:0;width:auto;max-width:none;transform:none;min-width:0;gap:6px;z-index:3}
+.objective>div:nth-child(2){flex:1;min-width:0;overflow:hidden}
+#hint,#held{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.objective .travel{flex:none;flex-direction:row;gap:5px}
+.objective .travel button{height:40px;min-width:39px;padding:0 8px;font-size:11px}
+.objective #compass{flex:none}
+.left,.right{min-width:0;max-width:calc(50% - 5px)}
+.left .line>*{min-width:0}
+#rank,#next{overflow:hidden;text-overflow:ellipsis}
+.tools button{min-width:0}
+.factoryActions>*{min-width:0}
+@media(orientation:landscape) and (max-width:740px){
+ .objective #compass{display:none}
+ .objective{padding:5px 6px;gap:4px}
+ .objective .travel button{min-width:36px;padding-inline:5px;height:38px}
+}
+@media(orientation:landscape) and (max-height:390px){
+ :root{--key-size:clamp(34px,11.5vh,45px);--key-gap:5px;--joy-size:clamp(69px,24vh,91px)}
+ .controls button svg{width:15px;height:15px}.controls button small{font-size:9px}
+ .controls #pack svg{width:17px;height:17px}
+ .controls #weapon,.controls #showerShortcut,.controls #rescuePlayer,.controls #interact{font-size:10px}
+ .right{width:142px}.quest{padding:4px 7px;margin-bottom:3px}
+ #quests strong{font-size:12px;line-height:1.18}
+ #missionTip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .questFoot{margin-top:3px}.questFoot button{height:25px}
+ .order{padding:4px 7px}.order .bar{margin-block:3px}
+ .orderrow{font-size:10px;line-height:1.28}
+ .status{padding:5px 7px}.status .bar{margin-block:3px}
+ .tools button{height:33px}.factoryActions{margin-top:3px}
+ .factoryActions #offline,#production{height:26px;font-size:10px}
+}
+@media(orientation:landscape) and (max-height:315px){
+ .right .order #order{display:none}
+ .right .order .bar{margin-bottom:0}
+ #next{display:none}
+ .tools button{height:29px}
+ .factoryActions #offline,#production{height:24px}
+ .left .cash{font-size:18px}
+}
+@media(orientation:portrait){
+ :root{--key-size:clamp(40px,11.8vw,53px);--key-gap:6px;--joy-size:clamp(76px,25vw,105px)}
+ .objective{left:0;right:0;bottom:calc(var(--controls-height) + 10px);max-width:none;padding:7px 9px}
+ .objective .travel button{height:44px;min-width:46px}
+ .left,.right{width:calc(50% - 4px);max-width:calc(50% - 4px)}
+ .left .line{gap:3px}
+ .factoryActions #offline,#production{font-size:10px;gap:2px}
+ .factoryActions #offline b,#production b{padding-inline:2px}
+ #production svg{display:none}
+ #intro{top:clamp(180px,34%,270px)}
+}
+@media(orientation:portrait) and (max-width:359px){
+ :root{--key-size:40px;--key-gap:5px;--joy-size:76px}
+ .controls button{font-size:10px}.controls button small{font-size:9px}
+ .objective #compass{display:none}
+ .objective .travel button{padding-inline:6px;min-width:40px}
+ .left,.right{width:calc(50% - 3px);max-width:calc(50% - 3px)}
+ .status .line{gap:2px}.brand{font-size:11px}#day{font-size:9px}
+}
