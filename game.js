@@ -1,13 +1,15 @@
+import {makeEvent,eventData,outcome,staffProfile,outfitName,GAITS,injuryRisk} from './stafflife.js?v=1.5.0';
 import {createTour} from './tour.js?v=1.4.1';
 import {batchSeconds, startBatch, completeBatches, queueShortage, shortage, countdown, nextFinish} from './production.js?v=1.4.2';
-import {insideFactory} from './plan.js?v=1.4.0';
+import {insideFactory as oldInside} from './plan.js?v=1.4.0';
+const insideFactory=(x,z)=>oldInside(x,z)&&(x<=9||(x<13.85&&z>-1.65&&z<12.95));
 import * as T from './vendor/three.module.min.js';
 import {
   makeFactory
-} from './factory.js?v=1.4.0';
+} from './factory.js?v=1.5.0';
 import {
   people
-} from './people.js?v=1.3.0';
+} from './people.js?v=1.5.0';
 import {
   bay,
   newOrder,
@@ -22,10 +24,10 @@ import {
 } from './orders.js?v=1.3.0';
 import {
   careerState, syncMissions, currentMission, unclaimed, claim, level, packTime, settleAway
-} from './career.js?v=1.4.2';
+} from './career.js?v=1.5.0';
 import {
   drawCareer, book, mapPanel, awayPanel, celebrate, productionPanel, updateClocks
-} from './guidebook.js?v=1.4.2';
+} from './guidebook.js?v=1.5.0';
 const $ = id => document.getElementById(id),
   clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   sum = o => Object.values(o).reduce((a, b) => a + b, 0),
@@ -116,6 +118,7 @@ function fresh() {
     expansion: 0,
     platform: 0,
     shipments: [],
+    pendingEvent:null, eventLog:[], healthLog:[], safety:false, deaths:0,
     event: '正常运营',
     eventFactor: 1,
     eventUntil: 0,
@@ -150,6 +153,7 @@ function makeOrder(first = false) {
   S.order = newOrder(SKUS, first)
 }
 S.order = restoreOrder(S.order, SKUS);
+S.staff.forEach(staffProfile);if(!Array.isArray(S.eventLog))S.eventLog=[];if(!Array.isArray(S.healthLog))S.healthLog=[];if(!eventData(S.pendingEvent))S.pendingEvent=null;
 // Older games could roll a fault event without owning production equipment.
 if (S.event === '设备故障' && !S.broken) {
   S.event = '正常运营';
@@ -349,7 +353,7 @@ const world = makeFactory(T, renderer, scene, SKUS);
 const {
   obs,
   targets,
-  packTarget,
+  packTarget, staffPickSpots, staffPackSpots, beds,
   draw,
   crew,
   fans,
@@ -419,11 +423,11 @@ for (const k of Object.keys(S.equip))
 const cell = .32,
   OX = -16.8,
   OZ = -10.8,
-  NX = Math.floor(25.6 / cell) + 1,
+  NX = Math.floor(30.6 / cell) + 1,
   NZ = Math.floor(25.6 / cell) + 1;
 
 function free(x, z, r = .24) {
-  return insideFactory(x,z) && x > -16.74 && x < 8.74 && z > -10.74 && z < 14.74 && !obs.some(o => Math.abs(x - o.x) < o.w / 2 + r && Math.abs(
+  return insideFactory(x,z) && x > -16.74 && x < 13.74 && z > -10.74 && z < 14.74 && !obs.some(o => Math.abs(x - o.x) < o.w / 2 + r && Math.abs(
     z - o.z) < o.d / 2 + r)
 }
 const nodes = [];
@@ -497,7 +501,7 @@ function route(x, z, tx, tz) {
 }
 
 function staffSpawn(e) {
-  let a = avatar(e.id % 5 + 1, e.elder);
+  staffProfile(e);let a = avatar(e.id % 5 + 1, e.elder,e);
   a.root.position.set(-5.45, 0, .8 + (e.id % 3) * .35);
   staffActors.set(e.id, {
     a,
@@ -506,7 +510,7 @@ function staffSpawn(e) {
     timer: 0,
     sku: null,
     goal: null,
-    reserved: false
+    reserved: false, patrolClock:0, packSpot:null, injuryClock:0
   });
   return staffActors.get(e.id)
 }
@@ -550,91 +554,52 @@ let action = '',
   virtualTick = 0,
   payTick = 0;
 
-function updateStaff(dt) {
-  for (const e of S.staff.slice(0, 12)) {
-    let n = staffActors.get(e.id) || staffSpawn(e),
-      a = n.a;
-    let mode = 'idle';
-    if (S.bankrupt || S.broken) {
-      pose(a, 'idle', dt);
-      continue
-    }
-    if (n.stage === 'idle') {
-      if (e.energy < 20 || e.mood < 20) {
-        n.timer = 4;
-        n.stage = 'rest'
-      } else if (unreserved() > 0 && S.demand >= 1) {
-        n.sku = availableSKU();
-        const t = {
-          x: bay.x + ((e.id % 3) - 1) * .61,
-          z: bay.z - .48 * (Math.floor(e.id / 3) % 4)
-        };
-        if (setGoal(n, t, 'toZone')) {
-          S.inventory[n.sku]--;
-          S.demand--;
-          n.reserved = true
-        }
-      }
-    } else if (n.path.length) {
-      let t = n.path[0],
-        dx = t.x - a.root.position.x,
-        dz = t.z - a.root.position.z,
-        d = Math.hypot(dx, dz);
-      if (d < .08) n.path.shift();
-      else {
-        let speed = (1.8 + e.skill * .17) * (e.role === '拣货优先' ? 1.2 : 1) * (S.equip.ai ? 1.2 : 1);
-        let step = Math.min(d, speed * dt);
-        a.root.position.x += dx / d * step;
-        a.root.position.z += dz / d * step;
-        a.root.rotation.y = Math.atan2(dx, dz);
-        mode = 'walk'
-      }
-    } else if (n.stage === 'toZone') {
-      n.stage = 'pick';
-      n.timer = .9;
-      mode = 'pick'
-    } else if (n.stage === 'pick') {
-      mode = 'pick';
-      n.timer -= dt;
-      if (n.timer <= 0) {
-        a.carry.visible = true;
-        setGoal(n, {
-          x: packTarget.x,
-          z: packTarget.z + (e.id % 2 === 0 ? -.71 : .71)
-        }, 'toPack')
-      }
-    } else if (n.stage === 'toPack') {
-      n.stage = 'pack';
-      a.carry.visible = false;
-      n.timer = (2.0 / (1 + e.skill * .12)) / (S.equip.bench ? 1.35 : 1) / (e.role === '打包优先' ? 1.25 : 1);
-      a.root.rotation.y = Math.PI / 2
-    } else if (n.stage === 'pack') {
-      mode = 'pack';
-      n.timer -= dt;
-      if (n.timer <= 0) {
-        if (n.reserved) {
-          credit(100);
-          cost(e.elder ? 22 : 18);
-          S.auto++;
-          e.packed++;
-          e.energy = Math.max(0, e.energy - 3);
-          e.mood = Math.max(0, e.mood - .35);
-          if (action === 'massage') S.relax++;
-          n.reserved = false
-        }
-        a.carry.visible = false;
-        n.stage = 'idle';
-        n.sku = null
-      }
-    } else if (n.stage === 'rest') {
-      mode = 'sit';
-      n.timer -= dt;
-      e.energy = Math.min(100, e.energy + dt * 20);
-      e.mood = Math.min(100, e.mood + dt * 10);
-      if (n.timer <= 0) n.stage = 'idle'
-    }
-    pose(a, mode, dt)
+function releaseStaff(n){if(n.reserved&&n.sku){S.inventory[n.sku]++;S.demand++;n.reserved=false}n.a.carry.visible=false;n.sku=null;n.path=[]}
+function reportHealth(e,n,injury){
+  const [name,seconds,fee]=injury;releaseStaff(n);e.health=name;e.recoverAt=S.play+seconds;e.workload=0;cost(fee);
+  S.healthLog.unshift({name:e.name,condition:name,fee,day:S.day});S.healthLog=S.healthLog.slice(0,40);
+  if(name==='过劳猝死'){S.deaths++;n.stage='fallen';n.timer=3;e.recoverAt=0;toast(e.name+' 过劳急症抢救无效 · 善后支出 '+money(fee),true)}
+  else{n.stage='fallen';n.timer=2.2;toast(e.name+' '+name+' · 医疗支出 '+money(fee),true)}
+  save()
+}
+function healthBed(e,n){const occupied=new Set([...staffActors.values()].filter(v=>v!==n&&['toClinic','bed'].includes(v.stage)).map(v=>v.bed));let i=beds.findIndex((_,i)=>!occupied.has(i));if(i<0){n.stage='waitingCare';n.timer=3;return}n.bed=i;if(!setGoal(n,beds[i].approach,'toClinic')){n.stage='waitingCare';n.timer=3}}
+function workAvailable(e){return e.health==='正常'}
+function updateStaff(dt){
+ for(const e of [...S.staff.slice(0,12)]){
+  const n=staffActors.get(e.id)||staffSpawn(e),a=n.a;let mode='idle';
+  if(e.health==='过劳猝死'){if(n.stage!=='fallen'){n.stage='fallen';n.timer=2}n.timer-=dt;pose(a,'fallen',dt);if(n.timer<=0){scene.remove(a.root);staffActors.delete(e.id);S.staff=S.staff.filter(v=>v.id!==e.id);save()}continue}
+  if(e.health!=='正常'){
+   if(!['fallen','toClinic','bed','waitingCare'].includes(n.stage)){releaseStaff(n);n.stage='fallen';n.timer=1}
+   if(n.stage==='fallen'){n.timer-=dt;pose(a,'fallen',dt);if(n.timer<=0)healthBed(e,n);continue}
+   if(n.stage==='waitingCare'){n.timer-=dt;pose(a,'idle',dt);if(n.timer<=0)healthBed(e,n);continue}
+   if(n.stage==='bed'){pose(a,'bed',dt);if(S.play>=e.recoverAt){e.health='正常';e.energy=95;e.mood=Math.max(65,e.mood);a.root.position.set(beds[n.bed].approach.x,0,beds[n.bed].approach.z);n.stage='idle';n.bed=null;toast(e.name+' 已康复返岗');save()}continue}
   }
+  if(n.stage==='toClinic'&&!n.path.length){const bed=beds[n.bed];a.root.position.set(bed.x,.08,bed.z);a.root.rotation.y=bed.angle;n.stage='bed';pose(a,'bed',dt);continue}
+  if(S.bankrupt||(S.broken&&e.health==='正常')){pose(a,'idle',dt);continue}
+  if(n.stage==='idle'){
+   if(e.energy<20||e.mood<20){n.timer=4;n.stage='rest'}
+   else if(unreserved()>0&&S.demand>=1){
+    const valid=SKUS.filter(k=>surplus(S,k)>0),idx=(e.id+e.packed)%valid.length;n.sku=valid[idx];
+    const rack=staffPickSpots.find(t=>t.sku===n.sku),goals=[rack,{x:bay.x+((e.id%3)-1)*.61,z:bay.z-.48*(Math.floor(e.id/3)%4)}].filter(Boolean);
+    for(const t of goals){n.sku=valid[idx];if(setGoal(n,t,'toZone')){S.inventory[n.sku]--;S.demand--;n.reserved=true;break}}
+   }else{n.patrolClock+=dt;if(n.patrolClock>7+e.id%5){n.patrolClock=0;setGoal(n,[{x:-5.45,z:1.8},{x:-5.5,z:6.7},{x:3.9,z:2.5}][(e.id+Math.floor(S.play/9))%3],'patrol')}}
+  }else if(n.path.length){
+   const t=n.path[0],dx=t.x-a.root.position.x,dz=t.z-a.root.position.z,d=Math.hypot(dx,dz);
+   if(d<.08)n.path.shift();else{
+    const speed=(1.8+e.skill*.17)*(e.role==='拣货优先'?1.2:1)*(S.equip.ai?1.2:1)*(e.health!=='正常'?.65:[1,1.12,.94,.73,1.14,.96,.83,.75,.9,.83][e.gait]);
+    const step=Math.min(d,speed*dt);a.root.position.x+=dx/d*step;a.root.position.z+=dz/d*step;
+    const face=Math.atan2(dx,dz),delta=face-a.root.rotation.y;a.root.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*13);
+    mode='walk';if(e.health==='正常'&&n.reserved)e.energy=Math.max(0,e.energy-dt*.16)
+   }
+  }else if(n.stage==='patrol')n.stage='idle';
+  else if(n.stage==='toZone'){n.stage='pick';n.timer=.9;mode='pick'}
+  else if(n.stage==='pick'){mode='pick';n.timer-=dt;if(n.timer<=0){a.carry.visible=true;const preferred=(e.id+e.packed)%staffPackSpots.length;for(let j=0;j<staffPackSpots.length;j++){const spot=staffPackSpots[(preferred+j)%staffPackSpots.length];const occupied=[...staffActors.values()].some(v=>v!==n&&v.packSpot===spot&&['toPack','pack'].includes(v.stage));if(!occupied||j===staffPackSpots.length-1){n.packSpot=spot;setGoal(n,spot,'toPack');break}}}}
+  else if(n.stage==='toPack'){n.stage='pack';a.carry.visible=false;n.timer=(2/(1+e.skill*.12))/(S.equip.bench?1.35:1)/(e.role==='打包优先'?1.25:1);a.root.rotation.y=n.packSpot?.angle??Math.PI/2}
+  else if(n.stage==='pack'){mode='pack';n.timer-=dt;if(n.timer<=0){if(n.reserved){credit(100);cost(e.elder?22:18);S.auto++;e.packed++;e.energy=Math.max(0,e.energy-3);e.mood=Math.max(0,e.mood-.35);e.workload++;if(action==='massage')S.relax++;n.reserved=false}a.carry.visible=false;n.stage='idle';n.sku=null;n.packSpot=null;const injury=(!S.safety||Math.random()<.25)?injuryRisk(e):null;if(injury)reportHealth(e,n,injury)}}
+  else if(n.stage==='rest'){mode='sit';n.timer-=dt;e.energy=Math.min(100,e.energy+dt*20);e.mood=Math.min(100,e.mood+dt*10);e.workload=Math.max(0,e.workload-dt*2);if(n.timer<=0)n.stage='idle'}
+  if(e.health==='正常'&&n.reserved&&mode==='walk'){n.injuryClock+=dt;if(n.injuryClock>25){n.injuryClock=0;const injury=(!S.safety||Math.random()<.25)?injuryRisk(e):null;if(injury)reportHealth(e,n,injury)}}
+  pose(a,n.stage==='fallen'?'fallen':mode,dt)
+ }
 }
 
 function proximity() {
@@ -678,6 +643,7 @@ function use() {
   else if (t.type === 'shipping') openModal('trade');
   else if (t.type === 'food') food();
   else if (t.type === 'lounge') rest();
+  else if(t.type==='clinic')openModal('health');
   else if (t.type === 'vehicle') {
     if (!S.equip.fork && !S.equip.car) {
       openModal('equipment');
@@ -821,7 +787,7 @@ function hire() {
     role: '综合',
     packed: 0
   });
-  S.hired++;
+  staffProfile(S.staff.at(-1));S.hired++;
   if (S.staff.length <= 12) staffSpawn(S.staff.at(-1));
   milestones();
   save();
@@ -912,25 +878,8 @@ function sendShipment() {
   toast('海外仓发货60件，预计90秒后结算')
 }
 
-function eventNow() {
-  const es = [
-    ['黑五爆单', 2.8],
-    ['爆款牛仔裤', 1.8],
-    ['淡季', .55],
-    ['平台降价', .7],
-    ['货代延误', .85],
-    ['正常运营', 1],
-    ['竞争对手降价', .7],
-    ['大客户订单', 2.2]
-  ];
-  if (!S.broken && (S.equip.machine || S.equip.line || S.equip.robot)) es.push(['设备故障', 1]);
-  const e = es[Math.floor(Math.random() * es.length)];
-  S.event = e[0];
-  S.eventFactor = e[1];
-  S.eventUntil = S.play + 60;
-  if (e[0] === '设备故障') S.broken = true;
-  toast('经营事件 · ' + S.event, true)
-}
+function eventNow(){if(S.pendingEvent||S.bankrupt)return;S.pendingEvent=makeEvent(S);toast('新经营事件 · '+S.pendingEvent.name+' · 点击右侧处理',true);save();openModal('events')}
+function chooseEvent(i){if(!S.pendingEvent)return;const r=outcome(S.pendingEvent,i);if(!r)return;S.pendingEvent=null;S.event=r.name;S.eventFactor=r.factor;S.eventUntil=S.play+60;if(r.name==='设备故障')S.broken=r.broken;if(r.delta>=0)credit(r.delta);else cost(-r.delta);S.eventLog.unshift({...r,day:S.day});S.eventLog=S.eventLog.slice(0,35);if(S.cash<0)S.bankrupt=true;save();renderModal();toast(r.reason+' · '+(r.delta>=0?'+':'-')+money(Math.abs(r.delta)),true)}
 
 function tick(dt) {
   if (S.bankrupt) return;
@@ -966,7 +915,7 @@ function tick(dt) {
   }
   if (virtualTick >= 30) {
     virtualTick = 0;
-    if (S.staff.length > 12) autoBatch(S.staff.length - 12, 20)
+    if (S.staff.length > 12) autoBatch(S.staff.slice(12).filter(workAvailable).length,20)
   }
   if (payTick >= 60) {
     payTick = 0;
@@ -994,7 +943,7 @@ const CATS = [
   ['tutorial', '新手教程'],
   ['overview', '经营总览'],
   ['hire', '招聘'],
-  ['staff', '员工'],
+  ['staff', '员工'], ['events','经营事件'], ['health','医务室'],
   ['equipment', '设备'],
   ['stock', '库存生产'],
   ['trade', '跨境物流'],
@@ -1077,10 +1026,14 @@ function renderModal() {
     if (S.staff.length >= capacity()) b += card('工位已满','扩厂后多 6 个工位。',btn('去扩厂','go:overview'));
     if (S.cash < hirePrice()) b += '<p>当前现金 ' + money(S.cash) + '，还差 ' + money(hirePrice()-S.cash) + '。</p>';
     for (const win of unclaimed(S)) b += card('✓ ' + win.name, '奖金 $' + win.cash/100 + ' · ' + win.xp + ' 经验', btn('领取奖励','claim:'+win.id,false,'prize'));
+  } else if(t==='events'){
+    const e=eventData(S.pendingEvent);if(e){b=card(e[0],e[1]+' · 本事件处理后结算一次');for(let i=0;i<e[2].length;i++){const a=e[2][i];b+=card(a[0],'成功概率 '+Math.round(a[1]*100)+'% ｜成功 '+(a[2]>=0?'+':'-')+money(Math.abs(a[2]))+' ｜失败 '+(a[3]>=0?'+':'-')+money(Math.abs(a[3])),btn('选择','event:'+i))}}else b='<p>目前没有待处理事件，下一次经营事件会自动弹出。</p>';for(const r of S.eventLog)b+=card('第 '+r.day+' 天 · '+r.name+' / '+r.choice,(r.ok?'成功':'失败')+' ｜'+(r.delta>=0?'+':'-')+money(Math.abs(r.delta))+' ｜'+r.reason);
+  } else if(t==='health'){
+    b=card('劳动保护','医务室有3个床位；购买劳动保护可降低事故概率。事故及过劳会产生医疗和善后成本。',btn(S.safety?'已安装':'安装 $50','safety',S.safety||S.cash<5000));b+=card('在岗 / 伤病 / 累计死亡',S.staff.filter(workAvailable).length+' / '+S.staff.filter(e=>!workAvailable(e)).length+' / '+S.deaths);for(const e of S.staff.filter(e=>!workAvailable(e)))b+=card(e.name,e.health+' · '+Math.max(0,Math.ceil(e.recoverAt-S.play))+' 秒');for(const r of S.healthLog)b+=card('第 '+r.day+' 天 · '+r.name,r.condition+' ｜支出 '+money(r.fee));
   } else if (t === 'staff') {
     if (!S.staff.length) b = '<p>还没有员工。攒够 $30 后前往雇佣台。</p>';
     for (const e of S.staff) {
-      b += card(e.name + ' · ' + e.role, '熟练度 ' + e.skill + ' ｜体力 ' + Math.round(e.energy) + ' ｜心情 ' + Math.round(e
+      b += card(e.name + ' · ' + e.role, outfitName(e)+' ｜'+GAITS[e.gait]+' ｜'+e.health+' ｜熟练度 ' + e.skill + ' ｜体力 ' + Math.round(e.energy) + ' ｜心情 ' + Math.round(e
           .mood) + ' ｜忠诚 ' + Math.round(e.loyalty) + ' ｜打包 ' + e.packed, btn('培训 $5', 'train:' + e.id, S.cash < 500) +
         btn('红包 $2', 'gift:' + e.id, S.cash < 200) + btn('调岗', 'role:' + e.id, false, 'alt') + btn('辞退', 'fire:' + e
           .id, false, 'danger'))
@@ -1134,7 +1087,9 @@ $('body').onclick = e => {
   let cmd = e.target.dataset.cmd;
   if (!cmd) return;
   let [c, id] = cmd.split(':');
-  if (c === 'claim') receive(id);
+  if(c==='event')chooseEvent(+id);
+  else if(c==='safety'&&!S.safety&&S.cash>=5000){cost(5000);S.safety=true;save();renderModal()}
+  else if (c === 'claim') receive(id);
   else if (c === 'route') travelTo(id);
   else if (c === 'tour') tour.open(Number(id));
   else if (c === 'go') {
@@ -1182,7 +1137,7 @@ $('body').onclick = e => {
     S.restarts++;
     S.bankrupt = false;
     S.broken = false;
-    S.event = '正常运营';
+    S.pendingEvent=null;S.event = '正常运营';
     S.eventUntil = 0;
     S.eventFactor = 1;
     S.cash = 0;
@@ -1733,7 +1688,7 @@ function ui(now = Date.now()) {
   $('pack').disabled = !held || resting || S.bankrupt;
   $('rest').classList.toggle('active', resting);
   $('massage').classList.toggle('active', action === 'massage');
-  $('event').textContent = S.broken ? '设备故障 · 经营里维修' : S.event === '正常运营' ? '' : S.event;
+  $('event').style.pointerEvents='auto';$('event').style.cursor='pointer';$('event').onclick=()=>openModal('events');$('event').textContent = S.pendingEvent?'⚑ '+S.pendingEvent.name+' · 点击选择':S.broken ? '设备故障 · 经营里维修' : S.event === '正常运营' ? '' : S.event;
 }
 
 function camAllowed(origin, off) {
@@ -1743,7 +1698,7 @@ function camAllowed(origin, off) {
     let x = origin.x + dir.x * d,
       y = origin.y + dir.y * d,
       z = origin.z + dir.z * d;
-    if (y > 3.12 || !insideFactory(x,z) || x < -16.85 || x > 8.85 || z < -10.85 || z > 14.85 || obs.some(o => y < o.h + .07 && Math.abs(x - o.x)
+    if (y > 3.12 || !insideFactory(x,z) || x < -16.85 || x > 13.85 || z < -10.85 || z > 14.85 || obs.some(o => y < o.h + .07 && Math.abs(x - o.x)
         < o.w / 2 + .09 && Math.abs(z - o.z) < o.d / 2 + .09)) return Math.max(.18, d - .15)
   }
   return max
@@ -1926,7 +1881,7 @@ const showReport = awayReport && (awayReport.seconds >= 5 || awayReport.packed |
 if (globalThis.location?.hash === '#tour') {
   returnToReport = !!showReport;
   tour.open(0);
-} else if (showReport) openModal('away');
+} else if (S.pendingEvent) openModal('events'); else if (showReport) openModal('away');
 save();
 last = performance.now();
 requestAnimationFrame(loop);
