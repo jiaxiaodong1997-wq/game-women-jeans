@@ -1,3 +1,4 @@
+import {WEAPONS,traceHit,makeWeapons} from './combat.js?v=1.6.0';
 import {makeEvent,eventData,outcome,staffProfile,outfitName,GAITS,injuryRisk,ARGUMENTS,dirtyAfterPack,conflictChance,hitPoints} from './stafflife.js?v=1.5.1';
 import {createTour} from './tour.js?v=1.4.1';
 import {batchSeconds, startBatch, completeBatches, queueShortage, shortage, countdown, nextFinish} from './production.js?v=1.4.2';
@@ -6,10 +7,10 @@ const insideFactory=(x,z)=>oldInside(x,z)&&(x<=9||(x<13.85&&z>-1.65&&z<12.95));
 import * as T from './vendor/three.module.min.js';
 import {
   makeFactory
-} from './factory.js?v=1.5.1';
+} from './factory.js?v=1.6.0';
 import {
   people
-} from './people.js?v=1.5.2';
+} from './people.js?v=1.6.0';
 import {
   bay,
   newOrder,
@@ -100,7 +101,7 @@ function fresh() {
     gross: 0,
     expense: 0,
     orders: 0,
-    energy: 100, hygiene:100, hp:100, downed:false, fights:0, washes:0, playerCare:0,
+    energy: 100, hygiene:100, hp:100, weapon:0, shots:0, hits:0, visualV2:false, downed:false, fights:0, washes:0, playerCare:0,
     jumps: 0,
     rolls: 0,
     massages: 0,
@@ -153,7 +154,7 @@ function makeOrder(first = false) {
   S.order = newOrder(SKUS, first)
 }
 S.order = restoreOrder(S.order, SKUS);
-S.staff.forEach(staffProfile);if(!Array.isArray(S.eventLog))S.eventLog=[];if(!Array.isArray(S.healthLog))S.healthLog=[];if(!eventData(S.pendingEvent))S.pendingEvent=null;
+S.staff.forEach(e=>{staffProfile(e);e.hp=Number.isFinite(e.hp)?clamp(e.hp,0,100):e.health==='正常'?100:0});if(!Array.isArray(S.eventLog))S.eventLog=[];if(!Array.isArray(S.healthLog))S.healthLog=[];if(!eventData(S.pendingEvent))S.pendingEvent=null;
 // Older games could roll a fault event without owning production equipment.
 if (S.event === '设备故障' && !S.broken) {
   S.event = '正常运营';
@@ -178,6 +179,7 @@ function save() {
         ...S.inventory
       }
     };
+    for(const e of S.staff){const n=staffActors.get(e.id);if(n)e.hp=n.hp??100}
     for (const n of staffActors.values())
       if (n.reserved && n.sku) {
         v.inventory[n.sku]++;
@@ -318,19 +320,21 @@ function initRenderer() {
   return null;
 }
 const renderer = initRenderer() || (await import('./software.js?v=1.4.1')).softwareRenderer(T);
-renderer.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'high' ? 1.75 : 1.18));
+if(!S.visualV2){S.quality=renderer.software?'normal':'ultra';S.visualV2=true}
+function pixelRatio(){const q=S.quality==='ultra'?2.25:S.quality==='high'?1.65:1.15;return Math.min(devicePixelRatio,q,Math.sqrt(3000000/Math.max(1,innerWidth*innerHeight)))}
+renderer.setPixelRatio(pixelRatio());
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = T.SRGBColorSpace;
 renderer.toneMapping = T.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.10;
+renderer.toneMappingExposure = 1.02;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.autoUpdate = false;
 renderer.shadowMap.needsUpdate = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
 $('scene').appendChild(renderer.domElement);
 const camera = new T.PerspectiveCamera(innerWidth > innerHeight ? 59 : 70, innerWidth / innerHeight, .055, 65);
-scene.add(new T.HemisphereLight(0xf3f6ff, 0xc5ad99, 1.91));
-const sun = new T.DirectionalLight(0xfff9ed, 1.54);
+scene.add(new T.HemisphereLight(0xe8f0ff, 0xb9a18a, 1.35));
+const sun = new T.DirectionalLight(0xfff6e5, 1.82);
 sun.position.set(-4, 10, -7);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1536, 1536);
@@ -346,9 +350,22 @@ sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.normalBias = .022;
 sun.shadow.bias = -.00022;
 scene.add(sun);
-const bounce = new T.DirectionalLight(0xd9edff, .79);
+const bounce = new T.DirectionalLight(0xd9edff, .64);
 bounce.position.set(3, 4, 8);
 scene.add(bounce);
+// A small prefiltered indoor light environment gives metal, glass and film
+// broad physically based highlights. No external texture dependency.
+let envTarget=null;
+if(!renderer.software){try{
+ const env=new T.Scene();env.background=new T.Color(0x8c9298);
+ const g=new T.BoxGeometry(1,1,1);
+ const panel=(x,y,z,sx,sy,sz,color)=>{const m=new T.MeshBasicMaterial({color:new T.Color(...color),toneMapped:false});const p=new T.Mesh(g,m);p.position.set(x,y,z);p.scale.set(sx,sy,sz);env.add(p)};
+ panel(0,3.5,0,12,.05,12,[.75,.79,.84]);
+ for(const z of [-4,0,4])panel(0,3.35,z,7,.04,.68,[3.6,3.5,3.3]);
+ panel(-6,1.3,-2,.05,2.5,6,[2.3,2.7,3.15]);panel(6,1.3,1,.05,2.5,5,[1.2,1.4,1.7]);
+ panel(0,-2,0,12,.05,12,[.45,.35,.28]);
+ const pmrem=new T.PMREMGenerator(renderer);envTarget=pmrem.fromScene(env,.045,.1,30);scene.environment=envTarget.texture;pmrem.dispose();env.traverse(o=>{if(o.material)o.material.dispose()});g.dispose();
+}catch(error){console.warn('Indoor environment unavailable',error)}}
 const world = makeFactory(T, renderer, scene, SKUS);
 const {
   obs,
@@ -373,6 +390,8 @@ const {
   avatar
 } = people(T, scene, world);
 const player = avatar();
+S.weapon=clamp(Math.trunc(+S.weapon||0),0,WEAPONS.length-1);
+const arsenal=makeWeapons(T,world,player,scene);
 player.root.position.set(bay.x, 0, 1.78);
 player.root.rotation.y = Math.PI;
 for (let i = 0; i < crew.length; i++) {
@@ -583,7 +602,7 @@ function staffSpawn(e) {
     timer: 0,
     sku: null,
     goal: null,
-    reserved: false, patrolClock:0, packSpot:null, injuryClock:0, shower:null, hp:100, speech:'',speechUntil:0, conflictUntil:0
+    reserved: false, patrolClock:0, packSpot:null, injuryClock:0, shower:null, hp:e.hp??100, speech:'',speechUntil:0, conflictUntil:0
   });
   return staffActors.get(e.id)
 }
@@ -629,7 +648,7 @@ let action = '',
 
 function releaseStaff(n){if(n.reserved&&n.sku){S.inventory[n.sku]++;S.demand++;n.reserved=false}n.a.carry.visible=false;n.sku=null;n.path=[]}
 function reportHealth(e,n,injury){
-  const [name,seconds,fee]=injury;releaseStaff(n);e.health=name;e.recoverAt=S.play+seconds;e.workload=0;cost(fee);
+  const [name,seconds,fee]=injury;releaseStaff(n);e.health=name;e.recoverAt=S.play+seconds;e.workload=0;n.hp=e.hp=name.includes('击倒')||name.includes('猝死')?0:Math.min(n.hp??100,40);cost(fee);
   S.healthLog.unshift({name:e.name,condition:name,fee,day:S.day});S.healthLog=S.healthLog.slice(0,40);
   if(name==='过劳猝死'){S.deaths++;n.stage='fallen';n.timer=3;e.recoverAt=0;toast(e.name+' 过劳急症抢救无效 · 善后支出 '+money(fee),true)}
   else{n.stage='fallen';n.timer=2.2;toast(e.name+' '+name+' · 医疗支出 '+money(fee),true)}
@@ -648,9 +667,28 @@ function punch(){if(!canAct()||riding||S.downed||!$('modal').hidden)return;stopA
  const closest=[...staffActors.entries()].filter(([id,n])=>S.staff.some(e=>e.id===id&&workAvailable(e))&&n.stage!=='shower'&&Math.hypot(n.a.root.position.x-p.x,n.a.root.position.z-p.z)<1.45).sort((a,b)=>Math.hypot(a[1].a.root.position.x-p.x,a[1].a.root.position.z-p.z)-Math.hypot(b[1].a.root.position.x-p.x,b[1].a.root.position.z-p.z))[0];
  action='punch';actionTime=.52;S.energy=Math.max(0,S.energy-2);
  if(!closest)return;const [id,n]=closest,e=S.staff.find(v=>v.id===id);const q=n.a.root.position;
- player.root.rotation.y=Math.atan2(q.x-p.x,q.z-p.z);n.a.root.rotation.y=Math.atan2(p.x-q.x,p.z-q.z);releaseStaff(n);n.hp=hitPoints(n.hp??100,25);e.mood=Math.max(0,e.mood-12);S.fights++;
- if(n.hp<=0){n.hp=100;reportHealth(e,n,['冲突受伤 · 击倒',45,1800]);speak(n,'我需要去医务室！')}
+ player.root.rotation.y=Math.atan2(q.x-p.x,q.z-p.z);n.a.root.rotation.y=Math.atan2(p.x-q.x,p.z-q.z);releaseStaff(n);n.hp=hitPoints(n.hp??100,25);e.hp=n.hp;e.mood=Math.max(0,e.mood-12);S.fights++;
+ if(n.hp<=0){reportHealth(e,n,['冲突受伤 · 击倒',45,1800]);speak(n,'我需要去医务室！')}
  else{n.stage='fight';n.timer=1.1;speak(n,'你看什么看？别动手！');S.hp=hitPoints(S.hp,10+Math.floor(Math.random()*13));if(S.hp===0)playerKnockdown();else toast('冲突！员工停工反击，生命 '+S.hp+'%');save()}
+}
+let lastShot=-100,hitUntil=0;
+function cycleWeapon(){if(S.downed||riding||action)return;S.weapon=(S.weapon+1)%WEAPONS.length;stopAutomatic();guided=null;toast('已装备：'+WEAPONS[S.weapon].name);save()}
+function fireWeapon(){
+ if(S.weapon===0){punch();return}
+ if(!canAct()||riding||S.downed||!$('modal').hidden||tour.active)return;
+ const spec=WEAPONS[S.weapon];if(S.play-lastShot<spec.delay)return;
+ stopAutomatic();guided=null;lastShot=S.play;S.shots++;
+ const dir=camera.getWorldDirection(new T.Vector3()).normalize(),p=player.root.position;
+ player.root.rotation.y=Math.atan2(dir.x,dir.z);
+ const source=new T.Vector3(p.x+dir.x*.30,1.24,p.z+dir.z*.30);
+ const actors=[];for(const [id,n] of staffActors){const e=S.staff.find(v=>v.id===id);if(e&&workAvailable(e)&&n.stage!=='shower'&&n.a.root.visible)actors.push({id,n,e,position:n.a.root.position,height:n.stage==='rest'? .88:1.15,radius:.48})}
+ const result=traceHit(T,camera.position,dir,spec.range+Math.min(3.8,camDist),obs,actors,source);
+ arsenal.shot(S.weapon,source,result.point);action=S.weapon===3?'bow':'shoot';actionTime=spec.delay;S.energy=Math.max(0,S.energy-1);tone(S.weapon===3?310:115,.11);
+ if(result.hit){const {n,e}=result.hit;releaseStaff(n);n.hp=hitPoints(n.hp??100,spec.damage);e.hp=n.hp;S.hits++;S.fights++;hitUntil=S.play+.22;
+  if(n.hp<=0){reportHealth(e,n,['冲突受伤 · 击倒',45,1800]);speak(n,'需要救治！')}
+  else{n.stage='fight';n.timer=1.3;e.mood=Math.max(0,e.mood-8);speak(n,'别动手！');toast('命中 · '+e.name+' 生命 '+n.hp+'%')}
+ }else toast('射击 · 未命中');
+ save()
 }
 function workplaceConflict(dt){
  fightClock+=dt;if(fightClock<8||S.play-lastFight<24)return;fightClock=0;
@@ -675,8 +713,8 @@ function updateStaff(dt){
   if(e.health!=='正常'){
    if(!['fallen','toClinic','bed','waitingCare'].includes(n.stage)){releaseStaff(n);n.stage='fallen';n.timer=1}
    if(n.stage==='fallen'){n.timer-=dt;pose(a,'fallen',dt);if(n.timer<=0)healthBed(e,n);continue}
-   if(n.stage==='waitingCare'){n.timer-=dt;pose(a,e.health==='冲突受伤 · 击倒'?'fallen':'idle',dt);if(S.play>=e.recoverAt){e.health='正常';e.energy=90;n.stage='idle';n.bed=null;save()}else if(n.timer<=0)healthBed(e,n);continue}
-   if(n.stage==='bed'){pose(a,'bed',dt);if(S.play>=e.recoverAt){e.health='正常';e.energy=95;e.mood=Math.max(65,e.mood);a.root.position.set(beds[n.bed].approach.x,0,beds[n.bed].approach.z);n.stage='idle';n.bed=null;toast(e.name+' 已康复返岗');save()}continue}
+   if(n.stage==='waitingCare'){n.timer-=dt;pose(a,e.health==='冲突受伤 · 击倒'?'fallen':'idle',dt);if(S.play>=e.recoverAt){e.health='正常';n.hp=e.hp=100;e.energy=90;n.stage='idle';n.bed=null;save()}else if(n.timer<=0)healthBed(e,n);continue}
+   if(n.stage==='bed'){pose(a,'bed',dt);if(S.play>=e.recoverAt){e.health='正常';n.hp=e.hp=100;e.energy=95;e.mood=Math.max(65,e.mood);a.root.position.set(beds[n.bed].approach.x,0,beds[n.bed].approach.z);n.stage='idle';n.bed=null;toast(e.name+' 已康复返岗');save()}continue}
   }
   if(n.stage==='toClinic'&&!n.path.length){const bed=beds[n.bed];a.root.position.set(bed.x,.08,bed.z);a.root.rotation.y=bed.angle;n.stage='bed';pose(a,'bed',dt);continue}
   if(S.bankrupt||(S.broken&&e.health==='正常')){pose(a,'idle',dt);continue}
@@ -1145,7 +1183,7 @@ function renderModal() {
   } else if (t === 'staff') {
     if (!S.staff.length) b = '<p>还没有员工。攒够 $30 后前往雇佣台。</p>';
     for (const e of S.staff) {
-      b += card(e.name + ' · ' + e.role, outfitName(e)+' ｜'+GAITS[e.gait]+' ｜'+e.health+' ｜清洁 '+Math.round(e.hygiene)+'% ｜熟练度 ' + e.skill + ' ｜体力 ' + Math.round(e.energy) + ' ｜心情 ' + Math.round(e
+      b += card(e.name + ' · ' + e.role, outfitName(e)+' ｜'+GAITS[e.gait]+' ｜'+e.health+' ｜生命 '+Math.round(staffActors.get(e.id)?.hp??e.hp??100)+'% ｜清洁 '+Math.round(e.hygiene)+'% ｜熟练度 ' + e.skill + ' ｜体力 ' + Math.round(e.energy) + ' ｜心情 ' + Math.round(e
           .mood) + ' ｜忠诚 ' + Math.round(e.loyalty) + ' ｜打包 ' + e.packed, btn('培训 $5', 'train:' + e.id, S.cash < 500) +
         btn('红包 $2', 'gift:' + e.id, S.cash < 200) + btn('调岗', 'role:' + e.id, false, 'alt') + btn('辞退', 'fire:' + e
           .id, false, 'danger'))
@@ -1173,7 +1211,8 @@ function renderModal() {
     b = card('离线挂机', '关网页或切到后台后，按离开时长结算。角色每包约 3.5 秒，含走路和休息，升级可加速。员工和设备按批次结算。',btn(S.offline ? '关闭挂机' : '开启挂机','offline'));
     b += card('离线自动生产', '离线挂机时，本单每缺一款花 $6 开工一批。不开启也会完成已经开工的批次。',btn(S.offlineStock ? '停止自动开工' : '允许自动开工','autoStock',!S.offline));
     b += card('任务礼花', '完成任务和领奖时显示彩带。',btn(S.effects ? '关闭礼花' : '开启礼花','effects'));
-    b += card('画质', renderer.software ? '当前使用兼容模式，光影简化。高画质可提高分辨率。' : '普通画质使用缓存阴影。高画质提高画面和地面反射的分辨率。', btn(S.quality === 'high' ? '切换普通' : '切换高画质', 'quality'));
+    b += card('画质 · '+({normal:'普通',high:'高',ultra:'超高'}[S.quality]||'普通'),renderer.software?'兼容渲染：光影简化，无法启用高级GPU特效。':'超高：室内环境反射、动态人物阴影、高清地面反射、材质微细节。卡顿可切回普通。',btn('切换画质','quality'));
+    b += card('虚拟装备','装备按钮切换徒手、训练手枪、训练长枪、弓箭。射击次数 '+S.shots+' · 命中 '+S.hits);
     b += card('音效', S.sound ? '已开启' : '已关闭', btn('切换', 'sound'));
     b += card('存档', '自动保存至本机浏览器；不跨设备同步。', btn('立即保存', 'save'));
     b += card('新游戏', '清除本机进度并重新开始。', btn('重置', 'reset', false, 'danger'))
@@ -1291,9 +1330,8 @@ $('body').onclick = e => {
     save();
     renderModal()
   } else if (c === 'quality') {
-    S.quality = S.quality === 'high' ? 'normal' : 'high';
-    renderer.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'high' ? 1.75 : 1.18));
-    renderer.shadowMap.needsUpdate = true;
+    S.quality=({normal:'high',high:'ultra',ultra:'normal'})[S.quality]||'normal';
+    applyQuality();
     save();
     renderModal()
   } else if (c === 'sound') {
@@ -1547,7 +1585,7 @@ canvas.onpointermove = e => {
   e.preventDefault()
 };
 for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(k, e => {
-  if(e.pointerId===lptr){if(k==='pointerup'&&mouseStart?.id===e.pointerId&&Math.hypot(e.clientX-mouseStart.x,e.clientY-mouseStart.y)<6&&performance.now()-mouseStart.t<330)punch();mouseStart=null;lptr=null}
+  if(e.pointerId===lptr){if(k==='pointerup'&&mouseStart?.id===e.pointerId&&Math.hypot(e.clientX-mouseStart.x,e.clientY-mouseStart.y)<6&&performance.now()-mouseStart.t<330)fireWeapon();mouseStart=null;lptr=null}
 });
 addEventListener('keydown', e => {
   if (tour.active) {
@@ -1570,6 +1608,7 @@ addEventListener('keydown', e => {
   if (!e.repeat && e.code === 'KeyE') use();
   if (!e.repeat && e.code === 'KeyF') pack();
   if (!e.repeat && e.code === 'KeyG') guide();
+  if(!e.repeat&&e.code==='KeyQ')cycleWeapon();
 });
 addEventListener('keyup', e => keys.delete(e.code));
 function sleepGame() {
@@ -1640,7 +1679,7 @@ for (const [id, fn] of [
     ['food', food],
     ['guide', guide],
     ['auto', toggleAutomatic],
-    ['interact', use],['punch',punch],['rescuePlayer',playerClinic],['showerShortcut',()=>{const t=freeShower();if(!t||S.downed)return;stopAutomatic();resting=riding=false;if(distance(player.root.position,t)<1.2)startShower(t);else startRoute(t)}]
+    ['interact', use],['punch',fireWeapon],['weapon',cycleWeapon],['rescuePlayer',playerClinic],['showerShortcut',()=>{const t=freeShower();if(!t||S.downed)return;stopAutomatic();resting=riding=false;if(distance(player.root.position,t)<1.2)startShower(t);else startRoute(t)}]
   ]) $(id).addEventListener('pointerdown', e => {
   e.preventDefault();
   if ($(id).disabled) return;
@@ -1796,7 +1835,7 @@ function ui(now = Date.now()) {
   $('auto').setAttribute('aria-pressed', String(automatic));
   $('autoLabel').textContent = automatic ? '停止自动' : '全自动';
   if(S.downed){hint=careLeft>0?'医务室救治中':'已被击倒 · 只能爬行';sub=careLeft>0?'还需 '+Math.ceil(careLeft)+' 秒':'摇杆爬行 / 一键救治'}else if(action==='shower'){hint='淋浴清洁中';sub=Math.ceil(actionTime)+' 秒后恢复清洁值'}
-  $('hygieneLabel').textContent='清洁 '+Math.round(S.hygiene)+'% · 生命 '+Math.round(S.hp)+'%';$('hygieneLabel').classList.toggle('low',S.hygiene<23||S.hp<35);$('rescuePlayer').hidden=!S.downed;$('rescuePlayer').disabled=careLeft>0;$('punch').disabled=S.downed||!!action||S.bankrupt;$('showerShortcut').disabled=S.downed||!!action||S.bankrupt;
+  $('hygieneLabel').textContent='清洁 '+Math.round(S.hygiene)+'% · 生命 '+Math.round(S.hp)+'%';$('hygieneLabel').classList.toggle('low',S.hygiene<23||S.hp<35);$('rescuePlayer').hidden=!S.downed;$('rescuePlayer').disabled=careLeft>0;$('punch').disabled=S.downed||!!action||S.bankrupt;$('weapon').disabled=S.downed||!!action||riding;$('weapon').textContent=WEAPONS[S.weapon].name;$('punch').textContent=S.weapon?'射击':'出拳';$('crosshair').hidden=!S.weapon||S.downed||!!tour.active;$('crosshair').classList.toggle('hit',S.play<hitUntil);$('hpBar').style.width=clamp(S.hp,0,100)+'%';$('hpValue').textContent=Math.round(S.hp)+' / 100';$('showerShortcut').disabled=S.downed||!!action||S.bankrupt;
   $('hint').textContent = hint;
   $('held').textContent = sub;
   $('interact').hidden = automatic || (!riding && (!nearest || atBench));
@@ -1851,7 +1890,7 @@ function move(dt) {
       pitch = .162;
     }
   }
-  if (n <= .07 || (S.bankrupt&&!S.downed) || resting || recovering || ['massage','roll','punch','shower'].includes(action)||careLeft>0) return false;
+  if (n <= .07 || (S.bankrupt&&!S.downed) || resting || recovering || ['massage','roll','punch','shower','shoot','bow'].includes(action)||careLeft>0) return false;
   const speed = S.downed?.62:(riding ? 5 : running ? 4.2 : 2.6) * (S.energy < 15 ? .58 : 1);
   const step = Math.min(speed * dt, limit);
   const oldX = p.x,
@@ -1882,7 +1921,7 @@ function update(dt) {
   }
   if (holdPack !== null && !action) pack();
   let mode = moving ? 'walk' : pickPose ? 'pick' : 'idle';
-  if(action==='punch')mode='punch';if(action==='shower')mode='shower';
+  if(action==='punch')mode='punch';if(action==='shower')mode='shower';if(action==='shoot')mode='shoot';if(action==='bow')mode='bow';
   if(S.downed){resting=recovering=false;mode=moving?'crawl':'fallen';if(!careLeft&&clinicTarget&&distance(player.root.position,clinicTarget)<1.05)playerClinic();if(careLeft>0){careLeft=Math.max(0,careLeft-dt);S.playerCare=careLeft;if(!careLeft){S.downed=false;S.hp=100;S.energy=90;S.playerCare=0;toast('救治完成，恢复行动');save()}}}
   hygieneEffects(player,S.hygiene,S.play*1000);
   for(const t of showers){t.waterFX.visible=playerShower===t||[...staffActors.values()].some(n=>n.stage==='shower'&&n.shower===t)}
@@ -1896,7 +1935,7 @@ function update(dt) {
     S.energy = Math.min(100, S.energy + dt * 30)
   }
   player.carry.visible = !S.downed&&action!=='shower'&&action!=='punch'&&mode !== 'pack' && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
-  pose(player, mode, dt);
+  const armed=S.weapon>0&&!S.downed&&!resting&&!recovering&&!riding&&!player.carry.visible&&['idle','walk','shoot','bow'].includes(mode);arsenal.show(armed?S.weapon:0);if(armed&&mode==='idle')mode=S.weapon===3?'bow':'aim';pose(player, mode, dt);arsenal.update(dt);
   const progress = action === 'pack' ? 1 - actionTime / packDuration : 0;
   world.wrapParcel(progress, mode === 'pack' ? player.root : null);
   if (action === 'jump') player.g.position.y = Math.sin(Math.PI * actionTime / .68) * .65;
@@ -1945,7 +1984,7 @@ function update(dt) {
 function frame(dt, now) {
   world.showProduction(S.production,now);
   if (tour.active) {
-    for(const el of bubbleEls.values())el.hidden=true;
+    for(const el of bubbleEls.values())el.hidden=true;for(const el of healthEls.values())el.hidden=true;$('crosshair').hidden=true;
     for (const g of fans) g.rotation.y += dt * 3;
     tour.draw(world,player,now,S.quality);
     return;
@@ -1970,10 +2009,38 @@ function frame(dt, now) {
     a.root.visible = distance(camera.position, w) < 12.6 && !(camera.position.z < -.15 && w.z < 0 && camera.position.x
       > -1);
   }
-  draw(camera, now, S.quality);drawSpeech();
+  updateVisualShadows(now);draw(camera, now, S.quality);drawSpeech();drawHealthBars();
 }
-const bubbleLayer=$('speechLayer'),bubbleEls=new Map(),speechPos=new T.Vector3();
+const bubbleLayer=$('speechLayer'),bubbleEls=new Map(),speechPos=new T.Vector3(),healthEls=new Map();
 function drawSpeech(){camera.updateMatrixWorld();const speaking=new Map([...staffActors,...officeActors.map(o=>['office-'+o.id,o])]);for(const [id,n] of speaking){let el=bubbleEls.get(id);if(!el){el=document.createElement('div');el.className='speechBubble';bubbleLayer.appendChild(el);bubbleEls.set(id,el)}const p=n.a.root.position;if(!n.speech||S.play>=n.speechUntil||!n.a.root.visible||distance(camera.position,p)>9){el.hidden=true;continue}speechPos.set(p.x,p.y+1.94,p.z).project(camera);if(speechPos.z<-1||speechPos.z>1||Math.abs(speechPos.x)>1.1||Math.abs(speechPos.y)>1.1){el.hidden=true;continue}el.hidden=false;el.textContent=n.speech;el.style.left=((speechPos.x*.5+.5)*100)+'%';el.style.top=((.5-speechPos.y*.5)*100)+'%'}for(const [id,el] of bubbleEls)if(!speaking.has(id)){el.remove();bubbleEls.delete(id)}}
+function drawHealthBars(){
+ camera.updateMatrixWorld();const seen=new Set();
+ for(const [id,n] of staffActors){seen.add(id);let el=healthEls.get(id);if(!el){el=document.createElement('div');el.className='npcHealth';el.innerHTML='<span></span><i><b></b></i>';bubbleLayer.appendChild(el);healthEls.set(id,el)}
+ const p=n.a.root.position,e=S.staff.find(v=>v.id===id);
+ if(!e||!n.a.root.visible||n.stage==='shower'||distance(camera.position,p)>10){el.hidden=true;continue}
+ const y=['fallen','bed','toClinic'].includes(n.stage)&&e.health!=='正常'?.88:1.93;
+ const worldPos=new T.Vector3(p.x,p.y+y,p.z),delta=worldPos.clone().sub(camera.position),length=delta.length(),ray=new T.Ray(camera.position,delta.normalize());
+ const obscured=obs.some(o=>{const b=new T.Box3(new T.Vector3(o.x-o.w/2,0,o.z-o.d/2),new T.Vector3(o.x+o.w/2,o.h??2.8,o.z+o.d/2));const q=ray.intersectBox(b,new T.Vector3());return q&&q.distanceTo(camera.position)<length-.15});
+ const projected=worldPos.project(camera);if(obscured||projected.z<-1||projected.z>1||Math.abs(projected.x)>1||Math.abs(projected.y)>1){el.hidden=true;continue}
+ el.hidden=false;el.style.left=((projected.x*.5+.5)*100)+'%';el.style.top=((.5-projected.y*.5)*100)+'%';el.firstElementChild.textContent=e.name+' '+Math.round(n.hp??100);el.lastElementChild.firstElementChild.style.width=clamp(n.hp??100,0,100)+'%';
+ }
+ for(const [id,el] of healthEls)if(!seen.has(id)){el.remove();healthEls.delete(id)}
+}
+let nextShadow=0;
+function applyQuality(){
+ renderer.setPixelRatio(pixelRatio());renderer.shadowMap.needsUpdate=true;
+ if(!renderer.software){const size=Math.min(renderer.capabilities.maxTextureSize||4096,S.quality==='ultra'?3072:S.quality==='high'?2048:1024);if(sun.shadow.mapSize.x!==size){sun.shadow.map?.dispose();sun.shadow.map=null;sun.shadow.mapSize.set(size,size)}}
+ if(!renderer.software)scene.environment=S.quality==='normal'?null:envTarget?.texture??null;
+ nextShadow=0;
+}
+function updateVisualShadows(now){
+ if(renderer.software)return;
+ const ultra=S.quality==='ultra';
+ const cast=a=>{for(const part of [a.body,a.head,...a.legs.flatMap(l=>[l.hip,l.knee]),...a.arms.flatMap(l=>[l.shoulder,l.elbow])])part.castShadow=ultra};
+ cast(player);for(const a of dynamic)cast(a);for(const n of staffActors.values())cast(n.a);
+ if(ultra&&now>=nextShadow){renderer.shadowMap.needsUpdate=true;nextShadow=now+160}
+}
+applyQuality();
 if(S.downed&&careLeft>0&&clinicTarget){const spot=nodes[nearestNode(clinicTarget.x,clinicTarget.z)];if(spot)player.root.position.set(spot.x,0,spot.z)}
 let last = performance.now();
 
@@ -1993,7 +2060,7 @@ function loop(now) {
   frame(elapsed, now);
 }
 addEventListener('resize', () => {
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(pixelRatio());renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.fov = innerWidth > innerHeight ? 59 : 70;
   camera.updateProjectionMatrix();
