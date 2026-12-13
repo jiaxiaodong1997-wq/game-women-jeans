@@ -1,4 +1,4 @@
-import {WEAPONS,traceHit,makeWeapons} from './combat.js?v=1.6.0';
+import {WEAPONS,traceHit,makeWeapons,attachNpcWeapon} from './combat.js?v=1.6.1';
 import {makeEvent,eventData,outcome,staffProfile,outfitName,GAITS,injuryRisk,ARGUMENTS,dirtyAfterPack,conflictChance,hitPoints} from './stafflife.js?v=1.5.1';
 import {createTour} from './tour.js?v=1.4.1';
 import {batchSeconds, startBatch, completeBatches, queueShortage, shortage, countdown, nextFinish} from './production.js?v=1.4.2';
@@ -391,7 +391,7 @@ const {
 } = people(T, scene, world);
 const player = avatar();
 S.weapon=clamp(Math.trunc(+S.weapon||0),0,WEAPONS.length-1);
-const arsenal=makeWeapons(T,world,player,scene);
+const arsenal=makeWeapons(T,world,player,scene,camera);
 player.root.position.set(bay.x, 0, 1.78);
 player.root.rotation.y = Math.PI;
 for (let i = 0; i < crew.length; i++) {
@@ -602,7 +602,7 @@ function staffSpawn(e) {
     timer: 0,
     sku: null,
     goal: null,
-    reserved: false, patrolClock:0, packSpot:null, injuryClock:0, shower:null, hp:e.hp??100, speech:'',speechUntil:0, conflictUntil:0
+    reserved: false, patrolClock:0, packSpot:null, injuryClock:0, shower:null, hp:e.hp??100, speech:'',speechUntil:0, conflictUntil:0,armed:null,armedTarget:null,armedShots:0,armedCooldown:0,shotPose:0
   });
   return staffActors.get(e.id)
 }
@@ -648,6 +648,7 @@ let action = '',
 
 function releaseStaff(n){if(n.reserved&&n.sku){S.inventory[n.sku]++;S.demand++;n.reserved=false}n.a.carry.visible=false;n.sku=null;n.path=[]}
 function reportHealth(e,n,injury){
+  n.armed?.show(0);n.armedTarget=null;
   const [name,seconds,fee]=injury;releaseStaff(n);e.health=name;e.recoverAt=S.play+seconds;e.workload=0;n.hp=e.hp=name.includes('击倒')||name.includes('猝死')?0:Math.min(n.hp??100,40);cost(fee);
   S.healthLog.unshift({name:e.name,condition:name,fee,day:S.day});S.healthLog=S.healthLog.slice(0,40);
   if(name==='过劳猝死'){S.deaths++;n.stage='fallen';n.timer=3;e.recoverAt=0;toast(e.name+' 过劳急症抢救无效 · 善后支出 '+money(fee),true)}
@@ -661,7 +662,7 @@ let playerShower=null, fightClock=0, lastFight=-90, careLeft=S.downed?Math.max(0
 function speak(n,text,seconds=4){n.speech=text;n.speechUntil=S.play+seconds}
 function freeShower(){return showers.find(t=>t!==playerShower&&![...staffActors.values()].some(n=>n.shower===t&&['toShower','shower'].includes(n.stage)))}
 function startShower(t){if(S.downed||!canAct()||riding)return;if(!t||[...staffActors.values()].some(n=>n.shower===t&&['toShower','shower'].includes(n.stage))){toast('该淋浴间正在使用，请换一间');return}stopAutomatic();guided=null;playerShower=t;action='shower';actionTime=5;toast('淋浴清洁中 · 5 秒');}
-function playerKnockdown(){if(S.downed)return;S.hp=0;S.downed=true;S.playerCare=0;careLeft=0;action='';actionTime=0;playerShower=null;resting=recovering=riding=false;stopAutomatic();guided=null;holdPack=null;toast('你被击倒了！可爬行或点一键救治',true);save()}
+function playerKnockdown(){if(S.downed)return;S.weapon=0;arsenal.show(0);S.hp=0;S.downed=true;S.playerCare=0;careLeft=0;action='';actionTime=0;playerShower=null;resting=recovering=riding=false;stopAutomatic();guided=null;holdPack=null;toast('你被击倒了！可爬行或点一键救治',true);save()}
 function playerClinic(){if(careLeft>0)return;if(!S.downed){if(!S.bankrupt)openModal('health');return}stopAutomatic();guided=null;action='';if(!clinicTarget)return;const p=nodes[nearestNode(clinicTarget.x,clinicTarget.z)];if(!p)return;player.root.position.set(p.x,0,p.z);careLeft=8;S.playerCare=8;toast('已送医 · 8 秒恢复，医疗费 $10');cost(1000);save()}
 function punch(){if(!canAct()||riding||S.downed||!$('modal').hidden)return;stopAutomatic();guided=null;const p=player.root.position;
  const closest=[...staffActors.entries()].filter(([id,n])=>S.staff.some(e=>e.id===id&&workAvailable(e))&&n.stage!=='shower'&&Math.hypot(n.a.root.position.x-p.x,n.a.root.position.z-p.z)<1.45).sort((a,b)=>Math.hypot(a[1].a.root.position.x-p.x,a[1].a.root.position.z-p.z)-Math.hypot(b[1].a.root.position.x-p.x,b[1].a.root.position.z-p.z))[0];
@@ -672,24 +673,53 @@ function punch(){if(!canAct()||riding||S.downed||!$('modal').hidden)return;stopA
  else{n.stage='fight';n.timer=1.1;speak(n,'你看什么看？别动手！');S.hp=hitPoints(S.hp,10+Math.floor(Math.random()*13));if(S.hp===0)playerKnockdown();else toast('冲突！员工停工反击，生命 '+S.hp+'%');save()}
 }
 let lastShot=-100,hitUntil=0;
-function cycleWeapon(){if(S.downed||riding||action)return;S.weapon=(S.weapon+1)%WEAPONS.length;stopAutomatic();guided=null;toast('已装备：'+WEAPONS[S.weapon].name);save()}
+function firstPerson(){return S.weapon>0&&!S.downed&&!resting&&!recovering&&!riding&&!automatic&&!['pack','massage','shower','jump','roll'].includes(action)&&!tour.active}
+function cycleWeapon(){if(S.downed||riding||action)return;const old=S.weapon;S.weapon=(S.weapon+1)%WEAPONS.length;stopAutomatic();guided=null;if(!old&&S.weapon){pitch=0;viewPitch=0}toast('已装备：'+WEAPONS[S.weapon].name+(S.weapon?' · 第一人称':' · 第三人称'));save()}
 function fireWeapon(){
  if(S.weapon===0){punch();return}
  if(!canAct()||riding||S.downed||!$('modal').hidden||tour.active)return;
  const spec=WEAPONS[S.weapon];if(S.play-lastShot<spec.delay)return;
  stopAutomatic();guided=null;lastShot=S.play;S.shots++;
- const dir=camera.getWorldDirection(new T.Vector3()).normalize(),p=player.root.position;
+ const dir=new T.Vector3(-Math.sin(viewYaw)*Math.cos(viewPitch),-Math.sin(viewPitch),-Math.cos(viewYaw)*Math.cos(viewPitch)).normalize(),p=player.root.position;
  player.root.rotation.y=Math.atan2(dir.x,dir.z);
- const source=new T.Vector3(p.x+dir.x*.30,1.24,p.z+dir.z*.30);
+ const source=new T.Vector3(p.x,1.49,p.z);
  const actors=[];for(const [id,n] of staffActors){const e=S.staff.find(v=>v.id===id);if(e&&workAvailable(e)&&n.stage!=='shower'&&n.a.root.visible)actors.push({id,n,e,position:n.a.root.position,height:n.stage==='rest'? .88:1.15,radius:.48})}
- const result=traceHit(T,camera.position,dir,spec.range+Math.min(3.8,camDist),obs,actors,source);
- arsenal.shot(S.weapon,source,result.point);action=S.weapon===3?'bow':'shoot';actionTime=spec.delay;S.energy=Math.max(0,S.energy-1);tone(S.weapon===3?310:115,.11);
+ const result=traceHit(T,source,dir,spec.range,obs,actors,source);
+ const muzzle=arsenal.muzzle(S.weapon)||source;arsenal.shot(S.weapon,muzzle,result.point,!!result.hit||result.point.distanceTo(source)<spec.range-.05,true);action=S.weapon===3?'bow':'shoot';actionTime=spec.delay;S.energy=Math.max(0,S.energy-1);tone(S.weapon===3?310:115,.11);
  if(result.hit){const {n,e}=result.hit;releaseStaff(n);n.hp=hitPoints(n.hp??100,spec.damage);e.hp=n.hp;S.hits++;S.fights++;hitUntil=S.play+.22;
   if(n.hp<=0){reportHealth(e,n,['冲突受伤 · 击倒',45,1800]);speak(n,'需要救治！')}
-  else{n.stage='fight';n.timer=1.3;e.mood=Math.max(0,e.mood-8);speak(n,'别动手！');toast('命中 · '+e.name+' 生命 '+n.hp+'%')}
+  else{e.mood=Math.max(0,e.mood-8);if(n.stage!=='armed')beginNpcShots(n,'player');speak(n,'别动手！');toast('命中 · '+e.name+' 生命 '+n.hp+'%')}
  }else toast('射击 · 未命中');
  save()
 }
+function beginNpcShots(n,target){
+ releaseStaff(n);n.armed??=attachNpcWeapon(T,world,n.a);n.armedKind=1+(Math.floor(Math.random()*3));n.armed.show(n.armedKind);n.armedTarget=target;n.stage='armed';n.armedShots=3;n.armedCooldown=.8;n.timer=5;n.shotPose=0;
+}
+function endNpcShots(n){n.armed?.show(0);n.armedTarget=null;n.stage='idle';n.shotPose=0}
+function npcShots(e,n,dt){
+ const a=n.a;n.timer-=dt;n.armedCooldown-=dt;n.shotPose=Math.max(0,n.shotPose-dt);
+ const other=n.armedTarget==='player'?null:staffActors.get(n.armedTarget),otherE=other?S.staff.find(v=>v.id===n.armedTarget):null;
+ const dest=n.armedTarget==='player'?(!S.downed?player.root.position:null):other&&otherE&&workAvailable(otherE)?other.a.root.position:null;
+ if(!dest||n.timer<=0||n.armedShots<=0&&n.shotPose<=0){endNpcShots(n);pose(a,'idle',dt);return}
+ const p=a.root.position,dx=dest.x-p.x,dz=dest.z-p.z,d=Math.hypot(dx,dz);if(d>8){endNpcShots(n);pose(a,'idle',dt);return}
+ a.root.rotation.y=Math.atan2(dx,dz);
+ if(n.armedCooldown<=0&&n.armedShots>0){
+  const origin=new T.Vector3(p.x,1.24,p.z),aim=new T.Vector3(dest.x,1.16,dest.z),dir=aim.sub(origin).normalize();
+  const target={position:dest,height:1.16,radius:.45},spec=WEAPONS[n.armedKind];
+  const r=traceHit(T,origin,dir,Math.min(8,spec.range),obs,[target],origin);
+  n.armedShots--;n.armedCooldown=.9+Math.random()*.5;n.shotPose=.22;
+  const flash=origin.clone().addScaledVector(dir,.34);arsenal.shot(n.armedKind,flash,r.point,!!r.hit||r.point.distanceTo(origin)<Math.min(8,spec.range)-.05,false);
+  if(d<7)tone(n.armedKind===3?300:125,.07);
+  if(r.hit){
+   const damage=12+Math.floor(Math.random()*9);
+   if(n.armedTarget==='player'){S.hp=hitPoints(S.hp,damage);playerHitUntil=S.play+.28;if(!S.hp)playerKnockdown();else toast(e.name+' 反击 · 生命 '+S.hp+'%')}
+   else if(other&&otherE){other.hp=hitPoints(other.hp??100,damage);otherE.hp=other.hp;if(other.hp<=0){reportHealth(otherE,other,['冲突受伤 · 击倒',45,1800]);endNpcShots(n)}}
+   save()
+  }
+ }
+ pose(a,n.armedKind===3?'bow':n.shotPose>0?'shoot':'aim',dt);
+}
+let playerHitUntil=0;
 function workplaceConflict(dt){
  fightClock+=dt;if(fightClock<8||S.play-lastFight<24)return;fightClock=0;
  const crewNow=[...staffActors.entries()].filter(([id,n])=>S.staff.some(e=>e.id===id&&workAvailable(e))&&['pack','toPack','pick','toZone','patrol'].includes(n.stage));
@@ -702,7 +732,7 @@ function workplaceConflict(dt){
  }
 }
 function resolveArgument(e,n){const other=staffActors.get(n.opponent),g=S.staff.find(v=>v.id===n.opponent);n.stage='idle';if(!other||!g||other.stage!=='argue')return;
- if(Math.random()<Math.min(.65,.18+(100-e.mood+100-g.mood)/400)){n.stage=other.stage='fight';n.timer=other.timer=1.8;S.fights++;speak(n,'不服打一下？');speak(other,'别冲动！');n.hp=hitPoints(n.hp??100,30+Math.floor(Math.random()*25));other.hp=hitPoints(other.hp??100,30+Math.floor(Math.random()*25));if(n.hp<=0||Math.random()<.20){n.hp=100;reportHealth(e,n,['冲突受伤 · 击倒',45,1800])}if(other.hp<=0||Math.random()<.20){other.hp=100;reportHealth(g,other,['冲突受伤 · 击倒',45,1800])}}
+ if(Math.random()<Math.min(.65,.18+(100-e.mood+100-g.mood)/400)){if(Math.random()<.22){beginNpcShots(n,n.opponent);beginNpcShots(other,other.opponent);S.fights++;speak(n,'冲突升级！');speak(other,'停止！');save();return}n.stage=other.stage='fight';n.timer=other.timer=1.8;S.fights++;speak(n,'不服打一下？');speak(other,'别冲动！');n.hp=hitPoints(n.hp??100,30+Math.floor(Math.random()*25));other.hp=hitPoints(other.hp??100,30+Math.floor(Math.random()*25));if(n.hp<=0||Math.random()<.20){n.hp=100;reportHealth(e,n,['冲突受伤 · 击倒',45,1800])}if(other.hp<=0||Math.random()<.20){other.hp=100;reportHealth(g,other,['冲突受伤 · 击倒',45,1800])}}
  else {other.stage='idle';e.mood=Math.max(0,e.mood-5);g.mood=Math.max(0,g.mood-5);speak(n,'算了，先干活。');speak(other,'各忙各的。')}
  save()
 }
@@ -711,13 +741,15 @@ function updateStaff(dt){
   const n=staffActors.get(e.id)||staffSpawn(e),a=n.a;let mode='idle';hygieneEffects(a,e.hygiene,S.play*1000);
   if(e.health==='过劳猝死'){if(n.stage!=='fallen'){n.stage='fallen';n.timer=2}n.timer-=dt;pose(a,'fallen',dt);if(n.timer<=0){scene.remove(a.root);staffActors.delete(e.id);S.staff=S.staff.filter(v=>v.id!==e.id);save()}continue}
   if(e.health!=='正常'){
+   n.armed?.show(0);
    if(!['fallen','toClinic','bed','waitingCare'].includes(n.stage)){releaseStaff(n);n.stage='fallen';n.timer=1}
    if(n.stage==='fallen'){n.timer-=dt;pose(a,'fallen',dt);if(n.timer<=0)healthBed(e,n);continue}
    if(n.stage==='waitingCare'){n.timer-=dt;pose(a,e.health==='冲突受伤 · 击倒'?'fallen':'idle',dt);if(S.play>=e.recoverAt){e.health='正常';n.hp=e.hp=100;e.energy=90;n.stage='idle';n.bed=null;save()}else if(n.timer<=0)healthBed(e,n);continue}
    if(n.stage==='bed'){pose(a,'bed',dt);if(S.play>=e.recoverAt){e.health='正常';n.hp=e.hp=100;e.energy=95;e.mood=Math.max(65,e.mood);a.root.position.set(beds[n.bed].approach.x,0,beds[n.bed].approach.z);n.stage='idle';n.bed=null;toast(e.name+' 已康复返岗');save()}continue}
   }
   if(n.stage==='toClinic'&&!n.path.length){const bed=beds[n.bed];a.root.position.set(bed.x,.08,bed.z);a.root.rotation.y=bed.angle;n.stage='bed';pose(a,'bed',dt);continue}
-  if(S.bankrupt||(S.broken&&e.health==='正常')){pose(a,'idle',dt);continue}
+  if(S.bankrupt||(S.broken&&e.health==='正常')){n.armed?.show(0);if(n.stage==='armed')endNpcShots(n);pose(a,'idle',dt);continue}
+  if(n.stage==='armed'){npcShots(e,n,dt);continue}
   if(n.stage==='argue'){n.timer-=dt;pose(a,'argue',dt);if(n.timer<=0)resolveArgument(e,n);continue}
   if(n.stage==='fight'){n.timer-=dt;pose(a,'punch',dt);if(n.timer<=0){n.stage='idle';e.mood=Math.max(0,e.mood-6)}continue}
   if(n.stage==='shower'){n.timer-=dt;a.root.visible=false;if(n.timer<=0){a.root.visible=true;e.hygiene=100;e.mood=Math.min(100,e.mood+18);n.shower=null;n.stage='idle';save()}continue}
@@ -1212,7 +1244,7 @@ function renderModal() {
     b += card('离线自动生产', '离线挂机时，本单每缺一款花 $6 开工一批。不开启也会完成已经开工的批次。',btn(S.offlineStock ? '停止自动开工' : '允许自动开工','autoStock',!S.offline));
     b += card('任务礼花', '完成任务和领奖时显示彩带。',btn(S.effects ? '关闭礼花' : '开启礼花','effects'));
     b += card('画质 · '+({normal:'普通',high:'高',ultra:'超高'}[S.quality]||'普通'),renderer.software?'兼容渲染：光影简化，无法启用高级GPU特效。':'超高：室内环境反射、动态人物阴影、高清地面反射、材质微细节。卡顿可切回普通。',btn('切换画质','quality'));
-    b += card('虚拟装备','装备按钮切换徒手、训练手枪、训练长枪、弓箭。射击次数 '+S.shots+' · 命中 '+S.hits);
+    b += card('虚拟装备','装备按钮切换徒手、训练手枪、训练长枪、弓箭，自动切换第一人称。员工在冲突中可能持械反击。射击次数 '+S.shots+' · 命中 '+S.hits);
     b += card('音效', S.sound ? '已开启' : '已关闭', btn('切换', 'sound'));
     b += card('存档', '自动保存至本机浏览器；不跨设备同步。', btn('立即保存', 'save'));
     b += card('新游戏', '清除本机进度并重新开始。', btn('重置', 'reset', false, 'danger'))
@@ -1835,7 +1867,7 @@ function ui(now = Date.now()) {
   $('auto').setAttribute('aria-pressed', String(automatic));
   $('autoLabel').textContent = automatic ? '停止自动' : '全自动';
   if(S.downed){hint=careLeft>0?'医务室救治中':'已被击倒 · 只能爬行';sub=careLeft>0?'还需 '+Math.ceil(careLeft)+' 秒':'摇杆爬行 / 一键救治'}else if(action==='shower'){hint='淋浴清洁中';sub=Math.ceil(actionTime)+' 秒后恢复清洁值'}
-  $('hygieneLabel').textContent='清洁 '+Math.round(S.hygiene)+'% · 生命 '+Math.round(S.hp)+'%';$('hygieneLabel').classList.toggle('low',S.hygiene<23||S.hp<35);$('rescuePlayer').hidden=!S.downed;$('rescuePlayer').disabled=careLeft>0;$('punch').disabled=S.downed||!!action||S.bankrupt;$('weapon').disabled=S.downed||!!action||riding;$('weapon').textContent=WEAPONS[S.weapon].name;$('punch').textContent=S.weapon?'射击':'出拳';$('crosshair').hidden=!S.weapon||S.downed||!!tour.active;$('crosshair').classList.toggle('hit',S.play<hitUntil);$('hpBar').style.width=clamp(S.hp,0,100)+'%';$('hpValue').textContent=Math.round(S.hp)+' / 100';$('showerShortcut').disabled=S.downed||!!action||S.bankrupt;
+  $('hygieneLabel').textContent='清洁 '+Math.round(S.hygiene)+'% · 生命 '+Math.round(S.hp)+'%';$('hygieneLabel').classList.toggle('low',S.hygiene<23||S.hp<35);$('rescuePlayer').hidden=!S.downed;$('rescuePlayer').disabled=careLeft>0;$('punch').disabled=S.downed||!!action||S.bankrupt;$('weapon').disabled=S.downed||!!action||riding;$('weapon').textContent=WEAPONS[S.weapon].name;$('punch').textContent=S.weapon?'射击':'出拳';$('crosshair').hidden=!firstPerson();$('crosshair').classList.toggle('hit',S.play<hitUntil);$('hpBar').style.width=clamp(S.hp,0,100)+'%';$('hpValue').textContent=Math.round(S.hp)+' / 100';$('showerShortcut').disabled=S.downed||!!action||S.bankrupt;
   $('hint').textContent = hint;
   $('held').textContent = sub;
   $('interact').hidden = automatic || (!riding && (!nearest || atBench));
@@ -1935,7 +1967,7 @@ function update(dt) {
     S.energy = Math.min(100, S.energy + dt * 30)
   }
   player.carry.visible = !S.downed&&!['shower','punch','shoot','bow'].includes(action)&&mode !== 'pack' && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
-  const armed=S.weapon>0&&!S.downed&&!resting&&!recovering&&!riding&&!player.carry.visible&&['idle','walk','shoot','bow'].includes(mode);arsenal.show(armed?S.weapon:0);if(armed&&mode==='idle')mode=S.weapon===3?'bow':'aim';pose(player, mode, dt);arsenal.update(dt);
+  const armed=firstPerson();if(armed){player.carry.visible=false;if(mode==='idle')mode=S.weapon===3?'bow':'aim'}arsenal.show(armed?S.weapon:0,armed);pose(player, mode, dt);arsenal.update(dt,moving);
   const progress = action === 'pack' ? 1 - actionTime / packDuration : 0;
   world.wrapParcel(progress, mode === 'pack' ? player.root : null);
   if (action === 'jump') player.g.position.y = Math.sin(Math.PI * actionTime / .68) * .65;
@@ -1984,6 +2016,7 @@ function update(dt) {
 function frame(dt, now) {
   world.showProduction(S.production,now);
   if (tour.active) {
+    arsenal.hideView();
     for(const el of bubbleEls.values())el.hidden=true;for(const el of healthEls.values())el.hidden=true;$('crosshair').hidden=true;
     for (const g of fans) g.rotation.y += dt * 3;
     tour.draw(world,player,now,S.quality);
@@ -2000,6 +2033,8 @@ function frame(dt, now) {
   if (!player.root.visible) camTarget.y = resting ? 1.23 : 1.54;
   camera.position.copy(camTarget).add(camOffset.normalize().multiplyScalar(camDist));
   camera.lookAt(camTarget);
+  const fp=firstPerson();if(fp){player.root.visible=false;camera.position.set(p.x,1.49,p.z);const look=new T.Vector3(-Math.sin(viewYaw)*Math.cos(viewPitch),-Math.sin(viewPitch),-Math.cos(viewYaw)*Math.cos(viewPitch));camera.lookAt(camera.position.clone().add(look));camDist=0;arsenal.show(S.weapon,true)}else arsenal.hideView();
+  $('crosshair').hidden=!fp;$('damageFlash').classList.toggle('active',S.play<playerHitUntil);
   if (navPoint) {
     const angle = Math.atan2(navPoint.x - p.x, p.z - navPoint.z) + viewYaw;
     $('needle').style.transform = 'rotate(' + angle + 'rad)';
