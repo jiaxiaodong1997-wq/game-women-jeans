@@ -16,7 +16,12 @@ export const STYLES=['商务西服','休闲西装','工装夹克','牛仔套装'
 export const COLORS=['藏蓝','奶白','酒红','墨绿','炭黑','雾紫'];
 export const PALETTE=[0x354d67,0xe6dfce,0x8e4556,0x466854,0x323439,0x877492];
 export const GAITS=['自然步','轻快摆臂','摆胯步','慢步','大步','小碎步','短腿步','手杖步','轮椅移动','轻微跛行'];
-export function staffProfile(e){if(!Number.isInteger(e.outfit))e.outfit=((e.id-1)*17+(e.elder?3:0)+60)%60;if(!Number.isInteger(e.gait))e.gait=((e.id-1)*7+(e.elder?7:0)+10)%10;e.health??='正常';e.recoverAt??=0;e.workload??=0;return e}
+export function staffProfile(e){if(!Number.isInteger(e.outfit))e.outfit=((e.id-1)*17+(e.elder?3:0)+60)%60;if(!Number.isInteger(e.gait))e.gait=((e.id-1)*7+(e.elder?7:0)+10)%10;e.health??='正常';e.recoverAt??=0;e.workload??=0;e.hygiene=Number.isFinite(e.hygiene)?Math.max(0,Math.min(100,e.hygiene)):100;return e}
 export function outfitName(e){return COLORS[e.outfit%6]+STYLES[Math.floor(e.outfit/6)%10]}
 export const HEALTH=[['摔倒扭伤',35,1200],['腿部骨折',100,4500],['货物砸伤昏迷',75,3500],['疲劳不适 · 输液观察',55,2000],['过劳急症',110,6000]];
 export function injuryRisk(e,random=Math.random){const p=e.energy<10?.18:e.energy<25?.055:e.workload>12?.035:.005;if(random()>=p)return null;const pool=e.energy<10?[...HEALTH,['过劳猝死',0,18000]]:HEALTH.slice(0,e.workload>8?5:4);return pool[Math.floor(random()*pool.length)]}
+
+export const ARGUMENTS=[['天天打包，累死老子了！','先休息会儿，别冲我喊！'],['你看什么看？','你忙你的，我忙我的！'],['不服打一下？','少吵两句，赶紧干活！'],['谁把我的货拿走了？','你先看看货号！'],['这么多订单，还不给休息！','我也累啊！'],['你别抢我的打包位！','这工位不是你一个人的！']];
+export const dirtyAfterPack=(h,n=1)=>Math.max(0,h-n*3.2);
+export const conflictChance=(a,b,safe=false)=>Math.min(.55,(.025+Math.max(0,45-a.mood)/220+Math.max(0,45-b.mood)/220+Math.max(0,35-a.energy)/240+Math.max(0,35-b.energy)/240+Math.max(0,35-a.hygiene)/180+Math.max(0,35-b.hygiene)/180)*(safe?.45:1));
+export const hitPoints=(hp,damage)=>Math.max(0,Math.min(100,hp-damage));
