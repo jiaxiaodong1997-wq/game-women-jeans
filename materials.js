@@ -358,7 +358,8 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
     c.scale(32, 32);
     for (let [x, z, r, l] of [
         [-4.9, -10, 6, 1],
-        [-13, -10, 5, .82],
+        [-16, 2.35, 5, .82],
+        [-16, 7.05, 5, .82],
         [-13, 14, 5, .68],
         [4, -10.5, 8, 1],
         [4, 14, 7, .6],
@@ -445,9 +446,14 @@ export function floorSurface(T, renderer, scene, tex, rnd, obs, contact) {
         #include <colorspace_fragment>
       }`
   });
-  const floor = new T.Mesh(new T.PlaneGeometry(26, 26), fm);
+  // Follow the exterior corner behind the studio. UVs retain the original
+  // ambient-occlusion coordinates for the software renderer.
+  const outline = [[-17,0],[-17,-15],[9,-15],[9,11],[-9,11],[-9,0]];
+  const tiles = new T.ShapeGeometry(new T.Shape(outline.map(([x,y])=>new T.Vector2(x,y))));
+  const {position,uv} = tiles.attributes;
+  for(let i=0;i<position.count;i++) uv.setXY(i,(position.getX(i)+17)/26,(position.getY(i)+15)/26);
+  const floor = new T.Mesh(tiles, fm);
   floor.rotation.x = -Math.PI / 2;
-  floor.position.set(-4, 0, 2);
   scene.add(floor);
   if (renderer.software) return camera => renderer.render(scene, camera);
   const last = new T.Vector3(1e3, 0, 0),

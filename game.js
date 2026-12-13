@@ -1,7 +1,10 @@
+import {createTour} from './tour.js?v=1.4.0';
+import {startBatch, completeBatches, queueShortage, shortage, countdown, nextFinish} from './production.js?v=1.4.0';
+import {insideFactory} from './plan.js?v=1.4.0';
 import * as T from './vendor/three.module.min.js';
 import {
   makeFactory
-} from './factory.js?v=1.3.1';
+} from './factory.js?v=1.4.0';
 import {
   people
 } from './people.js?v=1.3.0';
@@ -19,10 +22,10 @@ import {
 } from './orders.js?v=1.3.0';
 import {
   careerState, syncMissions, currentMission, unclaimed, claim, level, packTime, settleAway
-} from './career.js?v=1.3.0';
+} from './career.js?v=1.4.0';
 import {
-  drawCareer, book, mapPanel, awayPanel, celebrate
-} from './guidebook.js?v=1.3.0';
+  drawCareer, book, mapPanel, awayPanel, celebrate, productionPanel, updateClocks
+} from './guidebook.js?v=1.4.0';
 const $ = id => document.getElementById(id),
   clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
   sum = o => Object.values(o).reduce((a, b) => a + b, 0),
@@ -68,7 +71,7 @@ const ACH = [
 const EQUIP = [
   ['bench', '高级打包台', 15000, '人工及员工打包速度+35%'],
   ['machine', '自动打包机', 200000, '每12秒自动装袋3件，消耗库存'],
-  ['line', '牛仔生产线', 1000000, '每30秒补充24件库存，产生原料费'],
+  ['line', '牛仔生产线', 1000000, '新批次每批 $6，12 分钟生产 60 件'],
   ['robot', '自动拣货机器人', 3000000, '每15秒自动完成4件订单'],
   ['fork', '电动叉车', 80000, '骑乘加速，便于仓库搬运'],
   ['overseas', '美国海外仓', 10000000, '解锁海外发货和高利润订单'],
@@ -76,12 +79,17 @@ const EQUIP = [
   ['ai', 'AI经营助手', 350000, '提高订单流入和员工效率']
 ];
 
+// A short first run of T35 introduces the production cycle after the tutorial.
+// Loading a save always takes the player's own quantities, including zero.
+const initialInventory = () => Object.fromEntries(SKUS.map(k => [k, k==='T35'?12:120]));
+
 function fresh() {
   return {
     cash: 0,
     career: careerState(),
     offline: false,
     offlineStock: false,
+    production: {},
     offlineSeconds: 0,
     introSeen: false,
     effects: true,
@@ -100,7 +108,7 @@ function fresh() {
     exports: 0,
     restarts: 0,
     staff: [],
-    inventory: Object.fromEntries(SKUS.map(k => [k, 120])),
+    inventory: initialInventory(),
     demand: 120,
     rank: 0,
     ach: {},
@@ -380,7 +388,7 @@ function addVisual(id) {
   upgradesVisual[id] = g;
   const add = (x, y, z, w, h, d, m) => mesh(cube, m, x, y, z, w, h, d, g);
   if (id === 'machine' || id === 'line' || id === 'robot') {
-    g.position.set(id === 'machine' ? -8.35 : id === 'line' ? -11.8 : -14.75, 0, id === 'robot' ? 10.3 : 6.6);
+    g.position.set(id === 'machine' ? -8.35 : id === 'line' ? -11.8 : -14.75, 0, 10.01);
     add(0, .43, 0, 1.45, .85, .72, M.metal);
     add(0, .96, 0, 1.45, .17, .72, M.blue);
     add(0, 1.14, 0, .5, .23, .5, M.screen);
@@ -402,7 +410,7 @@ function addVisual(id) {
     g.position.set(4, 0, 14.0);
     add(0, .65, 0, 1.8, 1.3, .75, M.blue)
   } else if (id === 'ai') {
-    g.position.set(-11, .82, -9.44);
+    g.position.set(-16.06, .82, 2.35);
     add(.5, .22, 0, .34, .44, .25, M.blue)
   }
 }
@@ -415,7 +423,7 @@ const cell = .32,
   NZ = Math.floor(25.6 / cell) + 1;
 
 function free(x, z, r = .24) {
-  return x > -16.74 && x < 8.74 && z > -10.74 && z < 14.74 && !obs.some(o => Math.abs(x - o.x) < o.w / 2 + r && Math.abs(
+  return insideFactory(x,z) && x > -16.74 && x < 8.74 && z > -10.74 && z < 14.74 && !obs.some(o => Math.abs(x - o.x) < o.w / 2 + r && Math.abs(
     z - o.z) < o.d / 2 + r)
 }
 const nodes = [];
@@ -537,7 +545,6 @@ let action = '',
   saveTick = 0,
   eventTick = 0,
   demandTick = 0,
-  plantTick = 0,
   machineTick = 0,
   robotTick = 0,
   virtualTick = 0,
@@ -667,7 +674,7 @@ function use() {
     hireOffice = t.office;
     openModal('hire')
   } else if (t.type === 'office') openModal('overview');
-  else if (t.type === 'upgrade') openModal('equipment');
+  else if (t.type === 'upgrade') openModal('stock');
   else if (t.type === 'shipping') openModal('trade');
   else if (t.type === 'food') food();
   else if (t.type === 'lounge') rest();
@@ -862,13 +869,31 @@ function buy(k) {
   toast('设备已安装 · ' + d[1], true)
 }
 
-function replenish(k) {
-  if (S.cash < 600) return;
-  cost(600);
-  S.inventory[k] += 30;
+function beginProduction(k, onCredit) {
+  const batch = startBatch(S, k, Date.now(), onCredit);
+  if (!batch) return;
   save();
   renderModal();
-  toast(k + ' 补货30件')
+  ui();
+  toast(k + ' 开工 · ' + countdown(batch,Date.now()) + ' 后入库 ' + batch.qty + ' 件');
+}
+
+let lastClock = -1;
+function productionTick(now) {
+  // Unlike the simulation clock, real deadlines continue in the map and menus.
+  const finish = nextFinish(S);
+  if (finish === Infinity) return;
+  if (finish <= now) {
+    const completed = completeBatches(S,now);
+    save();
+    ui();
+    if (!$('modal').hidden) renderModal();
+    toast(completed.map(b=>b.k+' × '+b.qty).join('、') + ' 已入库',true);
+    tone(792,.16);
+  } else if (now-lastClock >= 200 || now < lastClock) {
+    lastClock = now;
+    if (!$('modal').hidden && modalTab === 'stock') updateClocks(S,now);
+  }
 }
 
 function sendShipment() {
@@ -910,7 +935,6 @@ function tick(dt) {
   updateStaff(dt);
   demandTick += dt;
   eventTick += dt;
-  plantTick += dt;
   machineTick += dt;
   robotTick += dt;
   virtualTick += dt;
@@ -936,13 +960,6 @@ function tick(dt) {
   if (robotTick >= 15) {
     robotTick = 0;
     if (S.equip.robot) autoBatch(4, 7)
-  }
-  if (plantTick >= 30) {
-    plantTick = 0;
-    if (S.equip.line && !S.broken && S.cash >= 240) {
-      cost(240);
-      for (let k of SKUS) S.inventory[k] += 3
-    }
   }
   if (virtualTick >= 30) {
     virtualTick = 0;
@@ -976,7 +993,7 @@ const CATS = [
   ['hire', '招聘'],
   ['staff', '员工'],
   ['equipment', '设备'],
-  ['stock', '库存'],
+  ['stock', '库存生产'],
   ['trade', '跨境物流'],
   ['ach', '成就'],
   ['map', '地图'],
@@ -992,8 +1009,20 @@ function card(title, desc, button = '') {
     '</div>'
 }
 
+let returnToReport = false;
+const tour = createTour(T,$,scene,()=>{
+  ui();
+  frame(0,performance.now());
+  if (returnToReport) {
+    returnToReport = false;
+    openModal('away');
+  }
+});
 function openModal(tab) {
+  if (tour.active) tour.close();
+  const resume = automatic && (tab === 'stock' || tab === 'away');
   cancelInput();
+  automatic = resume;
   dismissIntro();
   modalTab = tab;
   $('body').scrollTop = 0;
@@ -1024,7 +1053,7 @@ function renderModal() {
         ['总库存', stock() + ' 件']
       ].map(([k, v]) => '<div class="metric"><span class="muted">' + k + '</span><br><b>' + v + '</b></div>').join('') +
       '</div><p>经营行情：' + S.event + ' · 员工 ' + S.staff.length + '/' + capacity() + ' · 手工每件 $1</p>';
-    b += card('离线挂机', '离开游戏后继续拣货、打包，回来结算。补货可在设置里单独开启。',btn(S.offline ? '关闭挂机' : '开启挂机','offline'));
+    b += card('离线挂机', '离开游戏后继续拣货、打包，回来结算。可在设置里单独允许离线自动开工。',btn(S.offline ? '关闭挂机' : '开启挂机','offline'));
     b += card('扩张工厂 · ' + S.expansion + ' 级', '增加6个模拟工位、订单容量；12名员工以外采用后台统计。', btn('扩张 ' + money(expansionPrice()), 'expand', S.cash < expansionPrice()));
     if (S.broken) b += card('设备故障', '维修后员工及机器恢复', btn('维修 $15', 'repair', S.cash < 1500));
     if (S.bankrupt) b += card('工厂破产', '选择小额救助恢复运营，或重启工厂（成就及累计记录保留）', btn('救助 $50', 'rescue') + btn('重启', 'restart',
@@ -1041,7 +1070,7 @@ function renderModal() {
     b += card('当前招聘：' + (hireOffice === 1 ? '普通员工' : '老师傅'), '当前 ' + S.staff.length + '/' + capacity() +
       ' 人；员工在仓库自动拣货，随后直接打包。', btn('雇佣 ' + money(hirePrice()), 'hire', !atOffice || S.staff.length >= capacity() || S
         .cash < hirePrice() || S.bankrupt));
-    if (!atOffice) b += '<p>工作室出门右转，先到 1 号雇佣台，再到 2 号雇佣台。</p>';
+    if (!atOffice) b += '<p>工作室出门右转 90°，沿右侧玻璃墙先到 1 号雇佣台，再到 2 号。</p>';
     if (S.staff.length >= capacity()) b += card('工位已满','扩厂后多 6 个工位。',btn('去扩厂','go:overview'));
     if (S.cash < hirePrice()) b += '<p>当前现金 ' + money(S.cash) + '，还差 ' + money(hirePrice()-S.cash) + '。</p>';
     for (const win of unclaimed(S)) b += card('✓ ' + win.name, '奖金 $' + win.cash/100 + ' · ' + win.xp + ' 经验', btn('领取奖励','claim:'+win.id,false,'prize'));
@@ -1057,8 +1086,7 @@ function renderModal() {
     for (const [id, n, p, desc] of EQUIP) b += card(n, desc, btn(S.equip[id] ? '已拥有' : money(p), 'buy:' + id, !!S.equip[
       id] || S.cash < p));
   else if (t === 'stock') {
-    b = '<p>当前订单优先留货。补货每 30 件 $6，原地自动续拣。</p>';
-    for (const k of SKUS) b += card(k, '可用 ' + S.inventory[k] + ' 件', btn('补货 $6', 'stock:' + k, S.cash < 600))
+    b = productionPanel(S, SKUS, btn, Date.now());
   } else if (t === 'trade') {
     b = card('跨境店铺 · ' + ['未开店', 'Temu', 'Temu + SHEIN', '多平台经营'][Math.min(3, S.platform)], '增加自动订单来源及经营规模。', btn(S
       .platform >= 3 ? '全部开通' : '开通 ' + money((S.platform + 1) * 10000), 'platform', S.platform >= 3 || S.cash < (S
@@ -1075,7 +1103,7 @@ function renderModal() {
     b = mapPanel(player.root.position,btn);
   } else if (t === 'settings') {
     b = card('离线挂机', '关网页或切到后台后，按离开时长结算。角色每包约 3.5 秒，含走路和休息，升级可加速。员工和设备按批次结算。',btn(S.offline ? '关闭挂机' : '开启挂机','offline'));
-    b += card('离线自动补货', '只在离线挂机时生效。每缺一个款号，花 $6 补 30 件。关闭后，缺货会暂停本单。',btn(S.offlineStock ? '停止补货' : '允许补货','autoStock',!S.offline));
+    b += card('离线自动生产', '离线挂机时，本单每缺一款花 $6 开工一批。不开启也会完成已经开工的批次。',btn(S.offlineStock ? '停止自动开工' : '允许自动开工','autoStock',!S.offline));
     b += card('任务礼花', '完成任务和领奖时显示彩带。',btn(S.effects ? '关闭礼花' : '开启礼花','effects'));
     b += card('画质', renderer.software ? '当前使用兼容模式，光影简化。高画质可提高分辨率。' : '普通画质使用缓存阴影。高画质提高画面和地面反射的分辨率。', btn(S.quality === 'high' ? '切换普通' : '切换高画质', 'quality'));
     b += card('音效', S.sound ? '已开启' : '已关闭', btn('切换', 'sound'));
@@ -1105,6 +1133,7 @@ $('body').onclick = e => {
   let [c, id] = cmd.split(':');
   if (c === 'claim') receive(id);
   else if (c === 'route') travelTo(id);
+  else if (c === 'tour') tour.open(Number(id));
   else if (c === 'go') {
     if (id === 'play' || id === 'auto') {
       $('modal').hidden = true;
@@ -1121,7 +1150,7 @@ $('body').onclick = e => {
   } else if (c === 'hire') hire();
   else if (c === 'expand') expand();
   else if (c === 'buy') buy(id);
-  else if (c === 'stock') replenish(id);
+  else if (c === 'stock' || c === 'advance') beginProduction(id, c === 'advance');
   else if (c === 'ship') sendShipment();
   else if (c === 'platform' && S.platform < 3 && S.cash >= (S.platform + 1) * 10000) {
     cost((S.platform + 1) * 10000);
@@ -1164,7 +1193,9 @@ $('body').onclick = e => {
     S.expansion = 0;
     S.platform = 0;
     S.shipments = [];
-    S.inventory = Object.fromEntries(SKUS.map(k => [k, 120]));
+    S.production = {};
+    S.offlineSeconds = 0;
+    S.inventory = initialInventory();
     S.demand = 120;
     makeOrder(true);
     milestones();
@@ -1239,7 +1270,7 @@ function travelTo(id) {
   cancelInput();
   resting = riding = false;
   if (distance(player.root.position,target) <= 1.16) {
-    openModal(target.type === 'hire' ? 'hire' : 'equipment');
+    openModal(target.type === 'hire' ? 'hire' : 'stock');
     return;
   }
   startRoute(target);
@@ -1296,7 +1327,7 @@ function toggleAutomatic() {
   cancelInput();
   resting = riding = false;
   automatic = true;
-  toast('全自动已开启 · 操作摇杆可接管');
+  toast('全自动 · 本单缺货自动开工，每批 $6');
 }
 
 function advanceAutomatic() {
@@ -1304,7 +1335,19 @@ function advanceAutomatic() {
   if (S.bankrupt || !$('modal').hidden) return stopAutomatic();
   if (action) return;
   const job = nextJob(S, player.root.position);
-  if (job === 'shortage') return stopAutomatic(missing(S.order).join('、') + ' 缺货，自动已停 · 经营 → 库存');
+  const launched = queueShortage(S,Date.now());
+  if (launched.length) {
+    save();
+    toast(launched.join('、') + ' 自动开工 · 每批 $6');
+    uiTick = 1;
+  }
+  if (job === 'shortage') {
+    guided = null;
+    if (!missing(S.order).some(k => S.production[k])) {
+      stopAutomatic('材料费不足，点「生产」可赊料开工');
+    }
+    return;
+  }
   // A short standing break uses the regular rest rate and never buys food.
   if (S.energy < 3 || (recovering && S.energy < 99.9)) {
     recovering = true;
@@ -1329,7 +1372,7 @@ function waypoint(p) {
     const arrived = guided.target;
     guided = null;
     if (arrived.type === 'hire' || arrived.type === 'upgrade') {
-      openModal(arrived.type === 'hire' ? 'hire' : 'equipment');
+      openModal(arrived.type === 'hire' ? 'hire' : 'stock');
     }
     return null
   }
@@ -1433,6 +1476,12 @@ for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.add
   if (e.pointerId === lptr) lptr = null
 });
 addEventListener('keydown', e => {
+  if (tour.active) {
+    if (e.code === 'Escape') tour.close();
+    if (e.code === 'ArrowLeft') $('tourPrev').onclick();
+    if (e.code === 'ArrowRight') $('tourNext').onclick();
+    return;
+  }
   if (!$('modal').hidden) {
     if (e.code === 'Escape') $('modal').hidden = true;
     return
@@ -1451,7 +1500,9 @@ addEventListener('keydown', e => {
 addEventListener('keyup', e => keys.delete(e.code));
 function sleepGame() {
   if (sleeping) return;
+  const resume = automatic;
   cancelInput();
+  automatic = resume;
   save();
   sleeping = true;
 }
@@ -1462,7 +1513,7 @@ function wakeGame() {
   awayReport = settleAway(S, Date.now(), SKUS);
   if (awayReport) {
     milestones();
-    if (awayReport.seconds >= 5 || awayReport.packed) openModal('away');
+    if (awayReport.seconds >= 5 || awayReport.packed || awayReport.manufactured) openModal('away');
     else if (!$('modal').hidden) renderModal();
   }
   ui();
@@ -1470,7 +1521,7 @@ function wakeGame() {
 }
 addEventListener('blur', () => {
   if (document.hidden) sleepGame();
-  else {cancelInput();save()}
+  else {const resume = automatic; cancelInput(); automatic = resume; save()}
 });
 addEventListener('pagehide', sleepGame);
 addEventListener('pageshow', wakeGame);
@@ -1493,6 +1544,7 @@ for (const [id, fn] of [
     ['questAction', questAction],
     ['claim', () => receive(unclaimed(S)[0]?.id)],
     ['offline', toggleOffline],
+    ['production', () => openModal('stock')],
     ['firstRoute', () => {dismissIntro();guide()}],
     ['skipIntro', dismissIntro],
     ['management', () => openModal('overview')],
@@ -1559,7 +1611,15 @@ function ui() {
     here = inWarehouse(pos),
     short = left.length && !left.some(k => S.inventory[k] > 0);
   $('cash').textContent = money(S.cash);
-  const lesson = short ? '缺货 · 经营里补货' : here && left.length ? '原地等拣齐' :
+  const now = Date.now(), needed = shortage(S), urgent = needed.filter(k=>!S.production[k]);
+  const pending = Object.values(S.production).sort((a,b)=>a.end-b.end);
+  const waiting = needed.map(k=>S.production[k]).filter(Boolean).sort((a,b)=>a.end-b.end)[0];
+  const next = waiting || pending[0];
+  const low = SKUS.some(k => !S.production[k] && S.inventory[k] <= 6);
+  $('productionLabel').textContent = urgent.length ? '缺货' : next ? countdown(next,now) : low ? '备货' : '车间';
+  $('production').classList.toggle('needed', !!urgent.length);
+  $('production').classList.toggle('working', !urgent.length && !!next);
+  const lesson = short ? (urgent.length ? '缺货 · 点左上生产' : '完工后继续拣货') : here && left.length ? '原地等拣齐' :
     !left.length ? (inPackingArea(pos) ? (S.manual === 0 ? '点一下右下方打包' : S.manual === 1 ? '长按可连续打包' : '试试全自动') : '按带路去打包区') : '按带路 · 先进仓拣货';
   drawCareer(S, lesson);
   $('energy').style.width = S.energy + '%';
@@ -1575,9 +1635,10 @@ function ui() {
     const count = bagging ? o.packed[k] : o.picked[k],
       done = count === o.need[k];
     const active = pickPose > 0 && lastSku === k;
-    const sold = !done && !bagging && S.inventory[k] <= 0;
-    return '<div class="orderrow ' + (done ? 'done' : active ? 'now' : sold ? 'out' : '') + '"><i></i><b>' + k +
-      '</b><span>' + (sold ? '缺货' : count + '/' + o.need[k]) + '</span></div>'
+    const sold = needed.includes(k) && (!bagging || !o.ready[k]);
+    const badge = sold && S.production[k] ? countdown(S.production[k],now) : '缺货';
+    return '<div class="orderrow ' + (done ? 'done' : active ? 'now' : sold ? (S.production[k]?'working':'out') : '') + '"><i></i><b>' + k +
+      '</b><span>' + (sold ? badge : count + '/' + o.need[k]) + '</span></div>'
   }).join('');
   if (rows !== lastRows) {
     $('order').innerHTML = rows;
@@ -1598,8 +1659,9 @@ function ui() {
     sub = '已拣齐  ·  待打包 ' + held + ' 件'
   }
   if (short) {
-    hint = left.join('、') + ' 缺货';
-    sub = held ? '可先打包 ' + held + ' 件，或在经营里补货' : '经营 → 库存 → 补货'
+    hint = urgent.length ? urgent.join('、') + ' 缺货' : '生产中 · ' + countdown(waiting,now);
+    sub = held ? '已拣 ' + held + ' 件可先打包' : urgent.length ? '点左上「生产」按款开工'
+      : automatic ? '完工后自动继续' : here ? '站在这里，完工自动续拣' : '完工后回仓库续拣';
   }
   if (atBench && held) {
     hint = automatic ? '自动打包中' : '点按打包 · 长按连续打包';
@@ -1610,7 +1672,7 @@ function ui() {
       office: '经营',
       lounge: '休息',
       food: '补能',
-      upgrade: '设备',
+      upgrade: '生产',
       shipping: '发货',
       vehicle: '驾驶'
     })[nearest.type] || '互动'
@@ -1678,7 +1740,7 @@ function camAllowed(origin, off) {
     let x = origin.x + dir.x * d,
       y = origin.y + dir.y * d,
       z = origin.z + dir.z * d;
-    if (y > 3.12 || x < -16.85 || x > 8.85 || z < -10.85 || z > 14.85 || obs.some(o => y < o.h + .07 && Math.abs(x - o.x)
+    if (y > 3.12 || !insideFactory(x,z) || x < -16.85 || x > 8.85 || z < -10.85 || z > 14.85 || obs.some(o => y < o.h + .07 && Math.abs(x - o.x)
         < o.w / 2 + .09 && Math.abs(z - o.z) < o.d / 2 + .09)) return Math.max(.18, d - .15)
   }
   return max
@@ -1800,6 +1862,12 @@ function update(dt) {
 }
 
 function frame(dt, now) {
+  world.showProduction(S.production,now);
+  if (tour.active) {
+    for (const g of fans) g.rotation.y += dt * 3;
+    tour.draw(world,player,now,S.quality);
+    return;
+  }
   const p = player.root.position;
   const lift = resting ? .94 : packingView ? 1.06 : 1.17;
   camTarget.set(p.x, lift, p.z);
@@ -1831,7 +1899,10 @@ function loop(now) {
   // neither slow down the conveyor nor let a player walk through walls.
   const elapsed = Math.min(.65, Math.max(0, (now - last) / 1000));
   last = now;
-  if (sleeping || document.hidden || !$('modal').hidden) return;
+  if (sleeping || document.hidden) return;
+  productionTick(Date.now());
+  if (tour.active) return frame(elapsed,now);
+  if (!$('modal').hidden) return;
   const steps = Math.max(1, Math.ceil(elapsed / .04));
   for (let i = 0; i < steps && $('modal').hidden; i++) update(elapsed / steps);
   frame(elapsed, now);
@@ -1848,7 +1919,11 @@ ui();
 frame(0, performance.now());
 $('loading').hidden = true;
 $('intro').hidden = S.introSeen || S.manual > 0 || S.hired > 0 || S.play > 30;
-if (awayReport && (awayReport.seconds >= 5 || awayReport.packed)) openModal('away');
+const showReport = awayReport && (awayReport.seconds >= 5 || awayReport.packed || awayReport.manufactured);
+if (globalThis.location?.hash === '#tour') {
+  returnToReport = !!showReport;
+  tour.open(0);
+} else if (showReport) openModal('away');
 save();
 last = performance.now();
 requestAnimationFrame(loop);

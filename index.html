@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#122431">
-  <title>牛仔帝国 · 重生牛仔厂 V1.3.2</title>
+  <title>牛仔帝国 · 重生牛仔厂 V1.4.0</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="./factory.css?v=1.3.0">
+  <link rel="stylesheet" href="./factory.css?v=1.4.0">
 </head>
 <body>
 <div id="scene"></div>
@@ -21,7 +21,9 @@
       <div class="bar"><i id="energy"></i></div><b id="summary">100%</b></div>
     </div>
     <div class="panel tools"><button id="management" aria-label="经营"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20H21 M5 16V10H8V16Z M11 16V4H14V16Z M17 16V7H20V16Z"/></svg><small>经营</small></button><button id="achievements" aria-label="成就"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 4H17.5V8Q17.5 14 12 16Q6.5 14 6.5 8Z M6 6H2Q2 12 8 12 M18 6H22Q22 12 16 12 M12 16V20M8 21H16"/></svg><small>成就</small></button><button id="map" aria-label="地图"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 5L8.5 3L15.5 6L21.5 3V19L15.5 21L8.5 18L2.5 21Z M8.5 3V18M15.5 6V21"/></svg><small>地图</small></button><button id="view" aria-label="视角"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z M15.2 12A3.2 3.2 0 1 1 8.8 12A3.2 3.2 0 1 1 15.2 12"/></svg><small>视角</small></button><button id="settings" aria-label="设置"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7H8M12 7H20 M4 17H13M17 17H20 M12 7A2 2 0 1 1 8 7A2 2 0 1 1 12 7 M17 17A2 2 0 1 1 13 17A2 2 0 1 1 17 17"/></svg><small>设置</small></button></div>
-    <button id="offline" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z M17 3V9 M14 6H20"/></svg>离线挂机 <b id="offlineLabel">关</b></button>
+    <div class="factoryActions"><button id="offline" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z M17 3V9 M14 6H20"/></svg>离线挂机 <b id="offlineLabel">关</b></button>
+      <button id="production"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21V4H7L8 12L14 8V12L21 8V21Z M7 16V17 M12 16V17 M17 16V17"/></svg>生产<b id="productionLabel">车间</b></button>
+    </div>
   </div>
   <div class="right">
     <div class="panel quest">
@@ -55,6 +57,11 @@
     <button id="interact" hidden>互动</button><button hidden id="pack" aria-label="打包"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7L12 2L21 7V17L12 22L3 17Z M3 7L12 12L21 7 M12 12V22 M7.5 4.5L16.5 9.5V14"/></svg><small>打包</small></button>
   </div><div class="actions"><button id="run" aria-label="奔跑"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8L9 6L14 9L18 12L22 9 M14 9L10 14L16 16L17 21 M10 14L6 18L2 16 M18 4.5A2 2 0 1 1 14 4.5A2 2 0 1 1 18 4.5"/></svg><small>奔跑</small></button><button id="jump" aria-label="跳跃"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 18V3M5 10L12 3L19 10 M4 19V21H20V19"/></svg><small>跳跃</small></button><button id="roll" aria-label="翻滚"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10A8 8 0 1 1 5 17 M3 4V11H10 M9 13A3.2 3.2 0 1 0 14 10"/></svg><small>翻滚</small></button><button id="massage" aria-label="按摩"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6L7 3L16 12L13 15Z M10 12L4 18Q3 20 6 21L12 14 M16 5L18 3M19 8L22 7M14 3L15 1"/></svg><small>按摩</small></button><button id="food" aria-label="补能"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9H17V14Q17 19 12 19H9Q4 19 4 14Z M17 10H20Q23 14 17 15 M7 3V5 M11 2V5 M15 3V5 M3 22H20"/></svg><small>补能</small></button><button id="rest" aria-label="休息"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 15A9 9 0 0 1 9 3A9 9 0 1 0 19 15Z M16 3V9 M13 6H19 M20 9V13 M18 11H22"/></svg><small>休息</small></button></div></div>
 </div>
+<section id="tour" hidden aria-label="厂区实景">
+  <header><small id="tourCount"></small><strong id="tourTitle"></strong><span id="tourTip">拖动画面可转头</span><button id="tourBack">回到游戏</button></header>
+  <div id="tourPins" hidden></div>
+  <footer class="panel"><button id="tourPrev" aria-label="上个视角">‹</button><span id="tourText"></span><button id="tourNext" aria-label="下个视角">›</button></footer>
+</section>
 <div id="intro" hidden>
   <div class="storyline">序章　/　重生牛仔厂</div>
   <strong>从打包牛马，到牛仔帝国</strong>
@@ -71,9 +78,9 @@
   <div class="head"><span id="modalTitle">经营中心</span><button id="modalClaim" hidden>领取奖励</button><button id="close">关闭 ×</button></div>
   <div class="tabs" id="tabs"></div><div class="body" id="body"></div>
 </div></div>
-<div id="loading"><div><b>牛仔帝国</b><span>DENIM EMPIRE &nbsp; / &nbsp; V1.3.2</span><div class="thread"></div><p>正在布置工厂 · 建议横屏</p></div></div>
+<div id="loading"><div><b>牛仔帝国</b><span>DENIM EMPIRE &nbsp; / &nbsp; V1.4.0</span><div class="thread"></div><p>正在布置工厂 · 建议横屏</p></div></div>
 <script type="module">
- import('./game.js?v=1.3.2').catch(error=>{
+ import('./game.js?v=1.4.0').catch(error=>{
    console.error(error);
    const loader=document.getElementById('loading');
    loader.hidden=false;

@@ -100,7 +100,7 @@ test('away work finishes a partially packed order without deducting picked items
   assert.equal(s.expense,0);
 });
 
-test('stock exhaustion pauses, explicit auto-restock lets the player work beyond four hours', () => {
+test('stock exhaustion pauses, timed production resumes a five-hour absence in batches', () => {
   const s=fixture();
   s.inventory.T35=0;s.offline=true;
   const r=settleAway(s,s.saved+80000,skus);
@@ -111,11 +111,13 @@ test('stock exhaustion pauses, explicit auto-restock lets the player work beyond
   const before=sum(s.inventory);
   s.offlineStock=true;
   const long=settleAway(s,s.saved+5*3600000,skus);
-  assert(long.packed>5000 && long.orders>400);
+  assert(long.packed>400 && long.orders>30);
+  assert(long.manufactured>0 && long.manufactured<=5*20*30);
+  assert.equal(long.started*30,long.manufactured+Object.keys(s.production).length*30);
   assert(long.cost>0);
   assert.equal(long.cost%600,0);
   assert.equal(long.cash,long.packed*100-long.cost);
-  assert.equal(sum(s.inventory),before+long.cost/600*30-long.picked);
+  assert.equal(sum(s.inventory),before+long.manufactured-long.picked);
   assert(Object.values(s.inventory).every(n=>n>=0));
   assert.equal(s.cash,s.gross-s.expense);
 });

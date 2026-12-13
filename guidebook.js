@@ -1,6 +1,9 @@
+import {studio, workshop, officeWall, offices} from './plan.js?v=1.4.0';
+import {bay, remaining} from './orders.js?v=1.3.0';
+import {batchCost, batchStatus, recipe, shortage} from './production.js?v=1.4.0';
 import {
   missions, chapters, guideSteps, currentMission, unclaimed, amount, boost, level, xp, threshold
-} from './career.js?v=1.3.0';
+} from './career.js?v=1.4.0';
 
 const $ = id => document.getElementById(id);
 const dollars = cents => '$' + (cents / 100).toLocaleString('en-US', {maximumFractionDigits: 2});
@@ -24,7 +27,7 @@ export function drawCareer(s, hint) {
   $('missionName').textContent = m?.name || '牛仔帝国创始人';
   let tip = m ? progress(s,m) + ' · 奖 ' + dollars(m.cash) : '主线完成，继续经营';
   if (m?.action === 'work') tip = m.track === 'peakCash' ? progress(s,m) + ' · 继续打包' : hint;
-  if (m?.action === 'hire') tip = s.staff.length + ' / ' + m.goal + ' 人 · 雇佣台在右侧';
+  if (m?.action === 'hire') tip = s.staff.length + ' / ' + m.goal + ' 人 · 出门右转 90°';
   if (m?.id === 'empire' && s.shipments.length) tip = '运输中 · ' + Math.ceil(s.shipments[0].at - s.play) + ' 秒';
   $('missionTip').textContent = tip;
   $('questAction').textContent = label[m?.action] || '看主线';
@@ -39,7 +42,7 @@ function links(s, m, btn) {
   const go = (title, cmd) => btn(title, cmd, false, 'prize');
   if (m.action === 'hire') return go('带路到 1 号台','route:1') + btn('带路到 2 号台','route:2') + btn('扩厂','go:overview');
   if (m.action === 'work') return go('返回工厂','go:play') + btn('开启全自动','go:auto');
-  return go(label[m.action], 'go:' + m.action) + btn('查看库存','go:stock');
+  return go(label[m.action], 'go:' + m.action) + btn('库存生产','go:stock');
 }
 
 export function book(s, btn, card, tab) {
@@ -78,41 +81,103 @@ export function book(s, btn, card, tab) {
 export function awayPanel(s, r, btn) {
   const elapsed = r.seconds;
   const duration = Math.floor(elapsed/3600) + ' 小时 ' + Math.floor(elapsed/60)%60 + ' 分 ' + elapsed%60 + ' 秒';
-  let str = '<div class="card story"><div class="storyline">离线挂机　/　' + duration +
-    '</div><h4>欢迎回厂，收益已入账</h4><p>自动拣货 ' + r.picked + ' 件，角色打包 ' + r.packed + ' 件，完成 ' +
+  const inProgress = Object.keys(s.production || {});
+  let str = '<div class="card story"><div class="storyline">离开工厂　/　' + duration +
+    '</div><h4>' + (s.offline ? '欢迎回厂，收益已结算' : '生产完工，成品已入库') + '</h4>';
+  if (s.offline) str += '<p>自动拣货 ' + r.picked + ' 件，角色打包 ' + r.packed + ' 件，完成 ' +
     r.orders + ' 单。员工和设备打包 ' + r.staff + ' 件。</p><div class="bonus">净收入 ' + dollars(r.cash) +
-    '　＋ ' + r.xp + ' 经验</div>' + (r.cost ? '<p>已扣除补货费 ' + dollars(r.cost) + '。</p>' : '') + '</div>';
+    '　＋ ' + r.xp + ' 经验</div>';
+  if (r.started) str += '<p>新开工 ' + r.started + ' 批，已扣材料费 ' + dollars(r.cost) + '。</p>';
+  if (r.manufactured) str += '<p class="complete">' + r.completed.join('、') + ' 共完工 ' + r.manufactured + ' 件。</p>';
+  str += '</div>';
   if (r.delivered) str += '<p>海外仓已销售 ' + r.delivered + ' 件，收入已到账。</p>';
-  if (r.short.length) str += '<p>' + r.short.join('、') + ' 缺货，本单进度已保留。</p>';
+  if (inProgress.length) str += '<p>正在生产　' + inProgress.join('、') + '</p>';
+  const short = shortage(s).filter(k=>!s.production[k]);
+  if (short.length) str += '<p>' + short.join('、') + ' 仍缺货，开工后继续本单。</p>';
   const n = unclaimed(s).length;
   return str + '<div class="card paths">' + btn(n ? '领取任务奖励 × ' + n : '查看任务', 'go:quests',false,'prize') +
-    (r.short.length ? btn('去补货', 'go:stock') : '') + btn('回到工厂','go:play') + '</div>';
+    btn('查看生产', 'go:stock') + btn('回到工厂','go:play') + '</div>';
 }
 
 export function mapPanel(p, btn) {
-  // Same scale on both axes. Looking out of the studio is up, physical right is right.
+  // Same scale on both axes. Walking out of the studio is up, physical right is right.
   const X = x => 20 + (9 - x)*12, Y = z => 14 + (15-z)*12;
   const areas = [
-    [-17,-1,5,15,'#385971','生产车间','缝纫 · 设备升级'],
+    [-17,-1,workshop.z,15,'#385971','生产车间','按款生产 · 设备升级'],
     [-1,9,5,15,'#3b5563','物流发货','跨境物流'],
-    [-17,9,0,5,'#696252','公共走廊',''],
+    [-1,9,0,5,'#57584f','公共走廊',''],
+    [officeWall,-1,0,workshop.z,'#57584f','',''],
     [-1,9,-11,0,'#346054','仓库','自动拣货'],
-    [-9,-1,-11,0,'#3f576f','工作室','站立打包'],
-    [-13,-9,-11,0,'#674e48','1 号台','员工'],
-    [-17,-13,-11,0,'#584d72','2 号台','师傅']
+    [officeWall,-1,-11,0,'#3f576f','工作室','站立打包'],
+    [-17,officeWall,0,workshop.z/2,'#79564b','1 号雇佣台','4 个工位'],
+    [-17,officeWall,workshop.z/2,workshop.z,'#635376','2 号雇佣台','2 位老师傅']
   ];
   const svg = areas.map(([l,r,t,b,col,title,sub]) => {
     const x = X(r), y = Y(b), w = (r-l)*12, h=(b-t)*12;
     return '<rect x="'+(x+1)+'" y="'+(y+1)+'" width="'+(w-2)+'" height="'+(h-2)+'" rx="4" fill="'+col+'"/>' +
-      '<text x="'+(x+w/2)+'" y="'+(y+h/2)+'">'+title+'</text>' +
-      '<text font-size="10" fill="#d0dce2" x="'+(x+w/2)+'" y="'+(y+h/2+16)+'">'+sub+'</text>';
+      '<text x="'+(x+w/2)+'" y="'+(y+h/2+(sub?-2:4))+'">'+title+'</text>' +
+      '<text font-size="10" fill="#d0dce2" x="'+(x+w/2)+'" y="'+(y+h/2+14)+'">'+sub+'</text>';
   }).join('');
-  const doors = [[-5.375,5,2.65],[4,5,2.2],[-5.375,0,2.65],[3.9,0,3.36],[-11,0,1.9],[-15,0,1.9]]
-    .map(([x,z,w])=>'<rect x="'+(X(x)-w*6)+'" y="'+(Y(z)-2)+'" width="'+w*12+'" height="4" fill="#9feecf"/>').join('');
-  return '<svg viewBox="0 0 352 340" style="width:100%;height:auto;max-height:50vh;background:#152431;border-radius:12px;stroke:none;fill:white;font-size:12px;text-anchor:middle">' +
-    svg + doors + '<circle fill="#ffca54" stroke="#fff" stroke-width="2" cx="'+X(p.x)+'" cy="'+Y(p.z)+'" r="5"/></svg>' +
-    '<p>黄点是你，绿线是门。站在工作室向外看，生产车间正对大门，右边依次是 1 号、2 号雇佣台。</p><div class="card paths">' +
-    btn('去 1 号台','route:1') + btn('去 2 号台','route:2') + btn('去生产车间','route:shop') + btn('看教程','go:tutorial') + '</div>';
+  const doors = [studio,workshop,{x:4,z:5,width:2.2},{x:bay.x,z:0,width:bay.right-bay.left}]
+    .map(({x,z,width})=>'<rect x="'+(X(x)-width*6)+'" y="'+(Y(z)-2)+'" width="'+width*12+'" height="4" fill="#9feecf"/>').join('')
+    + offices.map(({x,z,width})=>'<rect x="'+(X(x)-2)+'" y="'+(Y(z)-width*6)+'" width="4" height="'+width*12+'" fill="#9feecf"/>').join('');
+  const a = X(studio.x), b = Y(offices[0].z), c = X(officeWall)-6, d = Y(offices[1].z);
+  return '<div class="card paths" style="margin-top:0">' + btn('看厂区实景','tour:0',false,'prize') + btn('3D 俯视','tour:4') +
+    btn('去 1 号台','route:1') + btn('去 2 号台','route:2') + btn('去生产车间','route:shop') + '</div>' +
+    '<svg viewBox="0 0 352 340" style="width:100%;height:auto;max-height:50vh;background:#152431;border-radius:12px;stroke:none;fill:white;font-size:12px;text-anchor:middle">' +
+    svg + doors + '<path d="M'+a+' '+(Y(0)+9)+' V'+b+' H'+c+' M'+a+' '+b+' V'+d+' H'+c+'" fill="none" stroke="#ffcf78" stroke-dasharray="3 4" stroke-width="2"/>' +
+    [b,d].map(y=>'<path d="M'+(c-4)+' '+(y-4)+' l5 4 -5 4" stroke="#ffcf78" fill="none"/>').join('') +
+    '<text x="284" y="245" fill="#ffcf78" font-weight="bold">出门右转 90°</text><text x="284" y="266" font-size="11">近 1 号 · 远 2 号</text>' +
+    '<circle fill="#ffca54" stroke="#fff" stroke-width="2" cx="'+X(p.x)+'" cy="'+Y(p.z)+'" r="5"/></svg>' +
+    '<p>黄点是你，绿线是门。从工作室出门，直走到生产车间。右手边两间玻璃办公室并排，近处 1 号，远处 2 号。</p>';
+}
+
+export function productionPanel(s,skus,btn,now) {
+  const {qty,minutes} = recipe(s), price = dollars(batchCost);
+  const short = shortage(s), count = Object.keys(s.production).length;
+  const priority = k => short.includes(k) ? 0 : s.production[k] ? 1 : 2;
+  const keys = skus.slice().sort((a,b)=>priority(a)-priority(b) || s.inventory[a]-s.inventory[b]);
+  let body = '<section class="card mill"><div class="line"><b>生产车间</b><span>' + count + ' / ' + skus.length +
+    ' 台运转中</span></div><strong>' + qty + ' 件 / 批　' + minutes + ' 分钟　' + price + '</strong>' +
+    '<div>不同款可同时开工。离开游戏也计时，完工自动入库。</div>' +
+    '<div class="millActions"><span>现金 ' + dollars(s.cash) + '</span>' +
+    btn('去车间','route:shop') + btn('升级设备','go:equipment',false,'alt') + '</div></section>';
+  if (short.length) body += '<div class="cutNote">本单缺 ' + short.map(k=>k+' × '+(remaining(s.order,k)-s.inventory[k])).join('、') +
+    '。已拣的货可先打包。</div>';
+  if (s.bankrupt) body += '<p>工厂暂停，请在经营总览申请救助。</p>';
+  else if (s.cash < batchCost) body += '<p class="muted">材料费还差 ' + dollars(batchCost-s.cash) +
+    '。可先打包、领奖，或为本单缺货款赊料，在经营总览还款。</p>';
+  body += '<div class="batches">';
+  for (const k of keys) {
+    const batch = s.production[k], credit = s.cash < batchCost && short.includes(k);
+    const left = remaining(s.order,k), low = s.inventory[k] < left || s.inventory[k] === 0;
+    body += '<div class="card batch '+(batch?'busy':low?'low':'')+'"><div class="line"><strong>'+k+
+      '</strong><span>库存 '+s.inventory[k]+' 件</span></div>';
+    if (batch) {
+      const status = batchStatus(batch,now);
+      body += '<div data-batch="'+k+'"><div class="line"><span>'+status.label+'</span><b>'+status.time+
+        '</b></div><div class="bar"><i style="width:'+(status.fraction*100)+'%"></i></div></div>';
+    } else {
+      const label = low ? (left?'本单缺 '+(left-s.inventory[k])+' 件':'已售罄') : s.inventory[k]<=6?'库存偏低':left?'本单待拣 '+left+' 件':'可提前备货';
+      body += '<div class="line"><span>'+label+'</span>' +
+        btn((credit ? '赊料开工 ' : '开工 ') + price, (credit?'advance:':'stock:')+k,
+          s.bankrupt || (!credit && s.cash<batchCost),low?'prize':'')+'</div>';
+    }
+    body += '</div>';
+  }
+  return body+'</div><p class="muted">全自动会为本单缺货款开工，每款每批 ' + price +
+    '，现金不足时暂停。离线自动开工需另在设置中开启。升级生产线只影响新批次。</p>';
+}
+
+export function updateClocks(s,now) {
+  for (const el of $('body').querySelectorAll?.('[data-batch]') || []) {
+    const b = s.production[el.dataset.batch];
+    if (!b) continue;
+    const status = batchStatus(b,now);
+    el.querySelector('span').textContent = status.label;
+    el.querySelector('b').textContent = status.time;
+    el.querySelector('i').style.width = (status.fraction*100)+'%';
+  }
 }
 
 const queue = [];
