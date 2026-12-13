@@ -234,7 +234,7 @@ export function makeFactory(T, renderer, scene, SKUS) {
   for(let x=9.25;x<13.9;x+=.58)for(let z=-1.4;z<13;z+=.58){box(x,.005,z,.565,.011,.565,M.desk)}
   for(const z of [1.4,4,8,11.4])box(11.5,3.25,z,1.85,.06,.46,M.light);
   plaque('05','员工医务室','FIRST AID',9.08,2.9,6.9,2.05,Math.PI/2);
-  plaque('06','员工休息室','REST AREA',9.08,2.9,3.2,2.05,Math.PI/2);
+  plaque('06','淋浴 · 休息','SHOWERS / REST',8.88,2.9,3.2,2.05,-Math.PI/2);
   wall(-17, 7.5, .14, 15);
   wall(0, -11, 18, .14);
   wall(-4, 15, 26, .14);
@@ -847,8 +847,33 @@ export function makeFactory(T, renderer, scene, SKUS) {
     pipe(poleX-.13,1.19,poleZ,.009,.76,M.silver);beds.push({x:x+.75,z,approach:{x:10.9,z},angle:-Math.PI/2});
   }
   table(10.5,12.5,.9,.55);box(10.5,.88,12.5,.3,.16,.26,M.paper);box(10.5,.98,12.5,.20,.035,.02,M.pipe);
-  for(const z of [.1,2.9]){box(12.65,.34,z,1.98,.52,.82,M.leather,true);box(13.45,.73,z,.28,.48,.82,M.leather);}
-  table(10.45,.1,.65,.65);pipe(10.45,.9,.1,.13,.19,M.paper);
+  // Three private shower cubicles along the east side, with a clear access aisle.
+  const showers=[], showerTile=mat(0xc6d4d7,.32), showerDoor=mat(0x7e989b,.55), water=mat(0xb8eaff,.18,0,{transparent:true,opacity:.64}), towel=mat(0xe2dfd1,.96);
+  for(let i=0;i<3;i++){
+    const z=-.65+i*2, x=12.65;
+    box(x,.035,z,2.05,.07,1.67,showerTile);
+    box(x,1.12,z-.85,2.18,2.24,.09,showerTile,true);
+    box(x,1.12,z+.85,2.18,2.24,.09,showerTile,true);
+    box(11.57,1.09,z,.07,2.18,1.69,showerDoor,true);
+    box(11.51,1.09,z,.035,2.09,1.56,showerDoor);
+    pipe(11.47,1.06,z+.48,.035,.31,M.silver);
+    box(x,.075,z,.24,.018,.24,M.metal);
+    pipe(13.48,1.49,z,.025,1.49,M.silver);
+    pipe(13.24,2.22,z,.027,.48,M.silver,'x');
+    pipe(13.05,2.13,z,.17,.045,M.silver);
+    const waterFX=new T.Group();scene.add(waterFX);waterFX.position.set(13.02,0,z);
+    for(let j=0;j<8;j++)mesh(cyl,water,(j%3-1)*.07,1.28+Math.floor(j/3)*.18,(j%2-.5)*.1,.009,.62,.009,waterFX);
+    waterFX.visible=false;
+    // Clothing shelf is outside the private compartment.
+    box(11.43,.78,z+.56,.28,.05,.32,M.silver);
+    box(11.42,.835,z+.56,.25,.075,.25,towel);
+    pile(11.42,.88,z+.56,1,i,.43);
+    plaque('0'+(i+1),'淋浴间 '+(i+1),'SHOWER',11.49,2.43,z,.91,-Math.PI/2);
+    const spot={type:'shower',x:10.75,z,name:'淋浴间 '+(i+1),waterFX,index:i};
+    showers.push(spot);targets.push(spot)
+  }
+  box(12.55,.34,5.12,1.8,.52,.66,M.leather,true);box(13.35,.74,5.12,.26,.5,.66,M.leather);
+  table(10.25,-1.05,.65,.65);pipe(10.25,.9,-1.05,.13,.19,M.paper);
   targets.push({type:'clinic',x:10.55,z:7.6,name:'员工医务室'},{type:'lounge',x:10.5,z:2.6,name:'员工休息室'});
   const staffPackSpots=[{x:packTarget.x,z:packTarget.z-.71,angle:Math.PI/2},{x:packTarget.x,z:packTarget.z+.71,angle:Math.PI/2}];
   for(const [x,z] of [[1.06,6.51],[6.89,6.51]])staffPackSpots.push({x,z:z-.79,angle:0});
@@ -868,7 +893,7 @@ export function makeFactory(T, renderer, scene, SKUS) {
   return {
     obs,
     targets,
-    packTarget, staffPickSpots, staffPackSpots, beds,
+    packTarget, staffPickSpots, staffPackSpots, beds, showers,
     draw,
     wrapParcel,
     showProduction,
