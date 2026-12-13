@@ -1810,7 +1810,7 @@ function update(dt) {
   if (holdPack !== null && !action) pack();
   let mode = moving ? 'walk' : pickPose ? 'pick' : 'idle';
   if(action==='punch')mode='punch';if(action==='shower')mode='shower';
-  if(S.downed){resting=recovering=false;mode=moving?'crawl':'fallen';if(careLeft>0){careLeft=Math.max(0,careLeft-dt);S.playerCare=careLeft;if(!careLeft){S.downed=false;S.hp=100;S.energy=90;S.playerCare=0;toast('救治完成，恢复行动');save()}}}
+  if(S.downed){resting=recovering=false;mode=moving?'crawl':'fallen';if(!careLeft&&clinicTarget&&distance(player.root.position,clinicTarget)<1.05)playerClinic();if(careLeft>0){careLeft=Math.max(0,careLeft-dt);S.playerCare=careLeft;if(!careLeft){S.downed=false;S.hp=100;S.energy=90;S.playerCare=0;toast('救治完成，恢复行动');save()}}}
   hygieneEffects(player,S.hygiene,S.play*1000);
   for(const t of showers){t.waterFX.visible=playerShower===t||[...staffActors.values()].some(n=>n.stage==='shower'&&n.shower===t)}
   if (!moving && action === 'pack') mode = 'pack';
@@ -1873,6 +1873,7 @@ function update(dt) {
 function frame(dt, now) {
   world.showProduction(S.production,now);
   if (tour.active) {
+    for(const el of bubbleEls.values())el.hidden=true;
     for (const g of fans) g.rotation.y += dt * 3;
     tour.draw(world,player,now,S.quality);
     return;
