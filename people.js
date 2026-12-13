@@ -495,6 +495,12 @@ export function people(T, scene, world) {
     if(mode==='stretch'){const q=.5+.5*Math.sin(p*1.5);a.body.rotation.z=.16*Math.sin(p*.9);a.head.rotation.z=-.08*Math.sin(p*.9);for(const l of a.arms){l.shoulder.rotation.z=l.s*(.2+2.65*q);l.shoulder.rotation.x=-.14;l.elbow.rotation.x=-.18}}
     if(mode==='exercise'){const q=.5+.5*Math.sin(p*3.2),swing=Math.sin(p*3.2);a.g.position.y=.14*q;a.body.rotation.z=.11*swing;for(const l of a.arms){l.shoulder.rotation.z=l.s*(.20+2.55*q);l.shoulder.rotation.x=.13*swing*l.s;l.elbow.rotation.x=-.18-.28*(1-q)}for(const l of a.legs){l.hip.rotation.z=l.s*(.05+.31*q);l.hip.rotation.x=.12*swing*l.s;l.knee.rotation.x=.13+.15*(1-q)}}
     if(mode==='split'){const q=T.MathUtils.clamp(a.splitProgress??1,0,1);const angle=Math.PI*.49*q;a.g.position.y=-.84*(1-Math.cos(angle));for(const l of a.legs){l.hip.rotation.x=0;l.hip.rotation.z=l.s*angle;l.knee.rotation.x=0}for(const l of a.arms){l.shoulder.rotation.z=l.s*(.15+1.34*q);l.shoulder.rotation.x=-.14;l.elbow.rotation.x=-.18}a.body.rotation.set(0,0,0);a.body.position.set(0,0,0);a.head.rotation.x=.06}
+    if(mode==='aim'||mode==='shoot'||mode==='bow'){
+      const recoil=mode==='shoot'?.12*Math.sin(p*10):0;
+      a.body.rotation.y=-.08;a.head.rotation.x=-.045;
+      for(const l of a.arms){l.shoulder.rotation.x=-1.22+recoil;l.shoulder.rotation.z=-l.s*.14;l.elbow.rotation.x=-.57}
+      if(mode==='bow'){a.arms[0].shoulder.rotation.x=-1.50;a.arms[0].elbow.rotation.x=-.15;a.arms[1].elbow.rotation.x=-1.25}
+    }
     if(mode==='punch'||mode==='argue'){a.body.rotation.y=Math.sin(p*3)*.15;for(const l of a.arms){l.shoulder.rotation.x=mode==='punch'?-.95+Math.sin(p*8+l.s*2)*.62:-.5+Math.sin(p*3+l.s)*.37;l.elbow.rotation.x=-.7;l.shoulder.rotation.z=l.s*.20}}
     if(mode==='crawl'){a.g.rotation.x=Math.PI/2;a.g.position.y=.28;a.g.position.z=-.75;a.body.rotation.set(0,0,0);a.body.position.set(0,0,0);a.head.rotation.x=-.52;for(const l of a.legs){l.hip.rotation.x=Math.sin(p*3+l.s)*.25;l.knee.rotation.x=.35+Math.sin(p*3+l.s)*.24}for(const l of a.arms){l.shoulder.rotation.x=-1.7+Math.sin(p*3+l.s)*.45;l.elbow.rotation.x=-.65}a.crutch.visible=false;a.wheelchair.visible=false}
     if(mode==='shower'){a.carry.visible=false;for(const l of a.arms){l.shoulder.rotation.x=-1.1+Math.sin(p*2+l.s)*.25;l.elbow.rotation.x=-1.1}}
