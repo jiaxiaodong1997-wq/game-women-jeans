@@ -9,7 +9,7 @@ import {
 } from './factory.js?v=1.5.1';
 import {
   people
-} from './people.js?v=1.5.1';
+} from './people.js?v=1.5.2';
 import {
   bay,
   newOrder,
@@ -367,7 +367,7 @@ const {
   M
 } = world;
 
-const staffActors = new Map();
+const staffActors = new Map(),officeActors=[];
 const {
   pose, hygieneEffects,
   avatar
@@ -377,11 +377,12 @@ player.root.position.set(bay.x, 0, 1.78);
 player.root.rotation.y = Math.PI;
 for (let i = 0; i < crew.length; i++) {
   let c = crew[i],
-    a = avatar(i + 1, c.elder);
+    a = avatar(i + 1, c.elder,i===1?{bald:true,gait:0,health:'正常'}:null);
   a.root.position.set(c.x, 0, c.z);
   a.root.rotation.y = c.angle;
   pose(a, 'type');
-  dynamic.push(a)
+  dynamic.push(a);
+  if(c.z<0&&c.x>-9)officeActors.push({id:i,a,seat:{...c},state:'type',timer:4+i*7,cycle:0,path:[],activity:null});
 }
 const upgradesVisual = {};
 
@@ -500,6 +501,78 @@ function route(x, z, tx, tz) {
   return []
 }
 
+// Studio workers take staggered breaks; at most two leave their desks at once.
+const OFFICE_ACTIVITIES=[
+ {mode:'window',x:-6.56,z:-9.84,angle:Math.PI,duration:7,line:'看看窗外，眼睛休息一下。'},
+ {mode:'stretch',x:-4.64,z:-5.04,angle:0,duration:6,line:'久坐伤腰，伸个懒腰！'},
+ {mode:'exercise',x:-4.64,z:-2.80,angle:0,duration:8,line:'一二三四，再来一次！'},
+ {mode:'split',x:-4.64,z:-7.92,angle:0,duration:7,line:'看好了，办公室一字马！'}
+];
+function officeRoute(o,destination,state){
+ const p=o.a.root.position, path=route(p.x,p.z,destination.x,destination.z);
+ if(!path.length&&Math.hypot(p.x-destination.x,p.z-destination.z)>.4)return false;
+ o.path=path;o.state=state;return true;
+}
+function officeHome(o){
+ const p=o.a.root.position;
+ if(!officeRoute(o,o.exit,'return')){o.state='return';o.path=[]}
+}
+function officeStep(o,dt){
+ const p=o.a.root.position,a=o.a;
+ if(!o.path.length)return true;
+ const t=o.path[0],dx=t.x-p.x,dz=t.z-p.z,d=Math.hypot(dx,dz);
+ if(d<.035){o.path.shift();return !o.path.length}
+ const step=Math.min(d,dt*(1.25+o.id*.075)),yaw=Math.atan2(dx,dz);
+ p.x+=dx/d*step;p.z+=dz/d*step;
+ a.root.rotation.y+=Math.atan2(Math.sin(yaw-a.root.rotation.y),Math.cos(yaw-a.root.rotation.y))*Math.min(1,dt*12);
+ return false;
+}
+function updateOffice(dt){
+ for(const o of officeActors){
+  const a=o.a,p=a.root.position;
+  o.timer-=dt;
+  let mode='type';
+  if(o.state==='type'){
+   if(o.timer<=0){
+    if(officeActors.filter(v=>v.state!=='type').length>=2){o.timer=3+o.id*.3}
+    else{
+     const occupied=new Set(officeActors.filter(v=>v!==o&&v.activity).map(v=>v.activity.mode));
+     // Every worker eventually tries every break, with different starting offsets.
+     const seq=Array.from({length:4},(_,i)=>OFFICE_ACTIVITIES[(o.id+o.cycle+i)%4]);
+     const choice=seq.find(v=>!occupied.has(v.mode)&&free(v.x,v.z,v.mode==='split'? .85:.26));
+     const exit=nodes[nearestNode(o.seat.x+.72,o.seat.z)];
+     if(choice&&exit&&route(exit.x,exit.z,choice.x,choice.z).length){
+      o.activity=choice;o.exit=exit;o.cycle++;o.state='stand';o.timer=.8;
+     }else o.timer=5;
+    }
+   }
+  }else if(o.state==='stand'){
+   mode='standup';a.transition=1-Math.max(0,o.timer)/.8;
+   if(o.timer<=0){o.state='leave';o.timer=.65;a.transition=1}
+  }else if(o.state==='leave'){
+   mode='walk';const q=1-Math.max(0,o.timer)/.65;p.x=o.seat.x+(o.exit.x-o.seat.x)*q;p.z=o.seat.z+(o.exit.z-o.seat.z)*q;
+   a.root.rotation.y=Math.PI/2;
+   if(o.timer<=0&&!officeRoute(o,o.activity,'out'))officeHome(o);
+  }else if(o.state==='out'||o.state==='return'){
+   mode='walk';if(officeStep(o,dt)){
+    if(o.state==='out'){o.state='break';o.timer=o.activity.duration;a.root.rotation.y=o.activity.angle;o.speech=o.activity.line;o.speechUntil=S.play+3.5}
+    else{o.state='approachSeat';o.timer=.65}
+   }
+  }else if(o.state==='break'){
+   mode=o.activity.mode;
+   if(mode==='split'){const elapsed=o.activity.duration-o.timer;a.splitProgress=Math.min(1,Math.max(0,elapsed/1.4),Math.max(0,o.timer/1.4))}
+   if(o.timer<=0)officeHome(o)
+  }else if(o.state==='approachSeat'){
+   mode='walk';const q=1-Math.max(0,o.timer)/.65;p.x=o.exit.x+(o.seat.x-o.exit.x)*q;p.z=o.exit.z+(o.seat.z-o.exit.z)*q;a.root.rotation.y=o.seat.angle;
+   if(o.timer<=0){p.set(o.seat.x,0,o.seat.z);o.state='sit';o.timer=.8}
+  }else if(o.state==='sit'){
+   mode='sitdown';a.transition=1-Math.max(0,o.timer)/.8;
+   if(o.timer<=0){o.state='type';o.activity=null;o.timer=15+o.id*3+Math.random()*12}
+  }
+  pose(a,mode,dt);
+ }
+ for(const a of dynamic)if(!officeActors.some(o=>o.a===a)&&a.root.visible)pose(a,'type',dt);
+}
 function staffSpawn(e) {
   staffProfile(e);let a = avatar(e.id % 5 + 1, e.elder,e);
   a.root.position.set(-5.45, 0, .8 + (e.id % 3) * .35);
@@ -1855,8 +1928,7 @@ function update(dt) {
       player.g.position.y = .32
     }
   }
-  for (const a of dynamic)
-    if (a.root.visible) pose(a, 'type', dt);
+  updateOffice(dt);
   for (const g of fans) g.rotation.y += dt * 3;
   uiTick += dt;
   saveTick += dt;
@@ -1901,7 +1973,7 @@ function frame(dt, now) {
   draw(camera, now, S.quality);drawSpeech();
 }
 const bubbleLayer=$('speechLayer'),bubbleEls=new Map(),speechPos=new T.Vector3();
-function drawSpeech(){camera.updateMatrixWorld();for(const [id,n] of staffActors){let el=bubbleEls.get(id);if(!el){el=document.createElement('div');el.className='speechBubble';bubbleLayer.appendChild(el);bubbleEls.set(id,el)}const p=n.a.root.position;if(!n.speech||S.play>=n.speechUntil||!n.a.root.visible||distance(camera.position,p)>9){el.hidden=true;continue}speechPos.set(p.x,p.y+1.94,p.z).project(camera);if(speechPos.z<-1||speechPos.z>1||Math.abs(speechPos.x)>1.1||Math.abs(speechPos.y)>1.1){el.hidden=true;continue}el.hidden=false;el.textContent=n.speech;el.style.left=((speechPos.x*.5+.5)*100)+'%';el.style.top=((.5-speechPos.y*.5)*100)+'%'}for(const [id,el] of bubbleEls)if(!staffActors.has(id)){el.remove();bubbleEls.delete(id)}}
+function drawSpeech(){camera.updateMatrixWorld();const speaking=new Map([...staffActors,...officeActors.map(o=>['office-'+o.id,o])]);for(const [id,n] of speaking){let el=bubbleEls.get(id);if(!el){el=document.createElement('div');el.className='speechBubble';bubbleLayer.appendChild(el);bubbleEls.set(id,el)}const p=n.a.root.position;if(!n.speech||S.play>=n.speechUntil||!n.a.root.visible||distance(camera.position,p)>9){el.hidden=true;continue}speechPos.set(p.x,p.y+1.94,p.z).project(camera);if(speechPos.z<-1||speechPos.z>1||Math.abs(speechPos.x)>1.1||Math.abs(speechPos.y)>1.1){el.hidden=true;continue}el.hidden=false;el.textContent=n.speech;el.style.left=((speechPos.x*.5+.5)*100)+'%';el.style.top=((.5-speechPos.y*.5)*100)+'%'}for(const [id,el] of bubbleEls)if(!speaking.has(id)){el.remove();bubbleEls.delete(id)}}
 if(S.downed&&careLeft>0&&clinicTarget){const spot=nodes[nearestNode(clinicTarget.x,clinicTarget.z)];if(spot)player.root.position.set(spot.x,0,spot.z)}
 let last = performance.now();
 
