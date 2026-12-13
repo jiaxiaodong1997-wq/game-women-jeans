@@ -223,7 +223,18 @@ export function makeFactory(T, renderer, scene, SKUS) {
     box(x-1.39,.007,z,.034,.007,1.63,M.tape);
     targets.push({type:'hire', office:n, x:x-.94, z, name:n+' 号雇佣台'});
   }
-  wall(9, 2, .14, 26);
+  wall(9,-4.55,.14,12.9);
+  wall(9,4.95,.14,1.5);
+  wall(9,12.15,.14,5.7);
+  // Two new accessible rooms on the right of the main hall.
+  wall(13.9,5.65,.14,14.7);wall(11.45,-1.7,4.9,.14);wall(11.45,13,4.9,.14);
+  wall(11.45,5.7,4.9,.14);
+  box(11.45,3.4,5.65,4.9,.12,14.7,M.ceiling);
+  box(11.45,-.055,5.65,4.9,.11,14.7,M.desk);
+  for(let x=9.25;x<13.9;x+=.58)for(let z=-1.4;z<13;z+=.58){box(x,.005,z,.565,.011,.565,M.desk)}
+  for(const z of [1.4,4,8,11.4])box(11.5,3.25,z,1.85,.06,.46,M.light);
+  plaque('05','员工医务室','FIRST AID',9.08,2.9,6.9,2.05,Math.PI/2);
+  plaque('06','员工休息室','REST AREA',9.08,2.9,3.2,2.05,Math.PI/2);
   wall(-17, 7.5, .14, 15);
   wall(0, -11, 18, .14);
   wall(-4, 15, 26, .14);
@@ -757,7 +768,8 @@ export function makeFactory(T, renderer, scene, SKUS) {
     box(x, 1.62, z + 1.242, .712, .117, .018, M.indigo);
   }
   rackBatch = true;
-  for (let i = 0; i < 8; i++) rack([-.15, 2.13, 5.72, 8.05][i % 4], i < 4 ? -7.9 : -3.42, i);
+  const staffPickSpots=[];
+  for (let i = 0; i < 8; i++){const x=[-.15,2.13,5.72,8.05][i%4],z=i<4?-7.9:-3.42;rack(x,z,i);staffPickSpots.push({sku:SKUS[i],x:x+(i%4===3?-1:1)*.94,z:z+1.52});}
   for (let [x, z, s, k, h] of [
       [.77, -1.24, 1, 2, 1.14],
       [1.91, -1.42, 1, 0, .9],
@@ -825,6 +837,21 @@ export function makeFactory(T, renderer, scene, SKUS) {
     pile(x, .818, 6.51, 5, 1, .94, true);
   }
   pallet(8, 12.8);
+  const beds=[];
+  const linen=mat(0xecece5,.92),blanket=mat(0x7c9caa,.9),iv=mat(0xc7e5ed,.16,0,{transparent:true,opacity:.8});
+  for(const [i,z] of [7.5,9.7,11.9].entries()){
+    const x=12.5;box(x,.48,z,1.96,.13,.83,M.silver,true);box(x,.61,z,1.91,.16,.79,linen);box(x+.66,.75,z,.43,.13,.66,linen);box(x-.3,.72,z,1.15,.065,.74,blanket);
+    for(const a of [-1,1])for(const b of [-1,1])box(x+a*.83,.25,z+b*.34,.05,.5,.05,M.metal);
+    box(x+.97,.88,z,.055,.69,.84,M.silver);box(x-.97,.72,z,.055,.4,.84,M.silver);
+    const poleX=x+.7,poleZ=z-.56;pipe(poleX,1.0,poleZ,.035,1.94,M.silver);pipe(poleX,1.94,poleZ,.028,.38,M.silver,'x');box(poleX-.13,1.69,poleZ,.12,.26,.06,iv);box(poleX-.13,1.72,poleZ+.036,.07,.11,.008,M.paper);
+    pipe(poleX-.13,1.19,poleZ,.009,.76,M.silver);beds.push({x:x+.75,z,approach:{x:10.9,z},angle:-Math.PI/2});
+  }
+  table(10.5,12.5,.9,.55);box(10.5,.88,12.5,.3,.16,.26,M.paper);box(10.5,.98,12.5,.20,.035,.02,M.pipe);
+  for(const z of [.1,2.9]){box(12.65,.34,z,1.98,.52,.82,M.leather,true);box(13.45,.73,z,.28,.48,.82,M.leather);}
+  table(10.45,.1,.65,.65);pipe(10.45,.9,.1,.13,.19,M.paper);
+  targets.push({type:'clinic',x:10.55,z:7.6,name:'员工医务室'},{type:'lounge',x:10.5,z:2.6,name:'员工休息室'});
+  const staffPackSpots=[{x:packTarget.x,z:packTarget.z-.71,angle:Math.PI/2},{x:packTarget.x,z:packTarget.z+.71,angle:Math.PI/2}];
+  for(const [x,z] of [[1.06,6.51],[6.89,6.51]])staffPackSpots.push({x,z:z-.79,angle:0});
   flush();
   const renderFloor = floorSurface(T, renderer, scene, tex, rnd, obs, contact);
 
@@ -841,7 +868,7 @@ export function makeFactory(T, renderer, scene, SKUS) {
   return {
     obs,
     targets,
-    packTarget,
+    packTarget, staffPickSpots, staffPackSpots, beds,
     draw,
     wrapParcel,
     showProduction,
