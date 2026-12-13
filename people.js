@@ -1,3 +1,4 @@
+import {PALETTE} from './stafflife.js?v=1.5.0';
 // Articulated workers, modelled in metres. Parts on each rigid joint are combined
 // into one coloured mesh so a room of staff can run on a mobile GPU.
 export function people(T, scene, world) {
@@ -74,14 +75,15 @@ export function people(T, scene, world) {
     return g;
   }
 
-  function model(index, elder) {
+  function model(index, elder, outfit = null) {
     const main = index === 0,
-      key = elder ? 'elder' : main ? 'lead' : index % 6 + 1;
+      key = outfit===null?(elder ? 'elder' : main ? 'lead' : index % 6 + 1):'outfit:'+outfit+':'+(elder?1:0)+':'+index%4;
     if (cache.has(key)) return cache.get(key);
     const skin = [0xe7b294, 0xd3a081, 0xc99677, 0xe0af93][index % 4],
       hair = elder ? 0x817b74 : 0x241b19,
-      denim = main ? 0x344e69 : [0x394252, 0x30333c, 0x454e5a][index % 3],
-      shirt = elder ? 0x778591 : [0xefe9d9, 0x546f75, 0x925d58, 0x8a856e, 0x3d5367, 0x667569, 0x839095][index % 7];
+      style=outfit===null?-1:Math.floor(outfit/6)%10, tint=outfit===null?null:PALETTE[outfit%6],
+      denim = main ? 0x344e69 : style===0||style===3||style===4?tint:[0x394252, 0x30333c, 0x454e5a][index % 3],
+      shirt = tint!==null?tint:elder ? 0x778591 : [0xefe9d9, 0x546f75, 0x925d58, 0x8a856e, 0x3d5367, 0x667569, 0x839095][index % 7];
     const specs = {},
       sides = [-1, 1];
 
@@ -148,6 +150,16 @@ export function people(T, scene, world) {
         [.988, .154, .104, -.004]
       ]);
       add(cube, 0xba9357, 0, .97, .106, .065, .039, .01);
+      if(style>=0){
+        const dark=0x303138, white=0xe8e3da, trim=style===5?white:style===6?0xc6a360:dark;
+        if(style===0||style===1){add(cube,white,0,1.30,.118,.12,.214,.019);for(const s of sides){line(dark,.022,[s*.13,1.40,.10],[s*.055,1.27,.139],[s*.10,1.16,.116]);}if(style===0){add(cube,0x79453f,0,1.235,.14,.043,.17,.012);sphere(0x79453f,0,1.34,.143,.027,.026,.013)}}
+        else if(style===2||style===3||style===9){for(const s of sides){add(cube,style===3?0x425777:trim,s*.093,1.237,.12,.095,.074,.016);line(0xbfb39a,.003,[s*.045,1.268,.137],[s*.14,1.268,.126])}line(trim,.006,[0,1.40,.104],[0,1.0,.115]);for(let i=0;i<5;i++)sphere(0xb5a181,0,1.06+i*.064,.119,.009,.009,.009)}
+        else if(style===4){for(const s of sides)line(white,.011,[s*.15,1.39,.068],[s*.17,1.22,.06],[s*.14,1.04,.06]);}
+        else if(style===5){for(const s of sides){line(trim,.013,[s*.09,1.28,.12],[s*.11,1.40,.055],[s*.11,1.39,-.07],[s*.09,1.28,-.12]);for(let i=0;i<9;i++)sphere(trim,s*(.02+i*.014),1.24+.009*Math.sin(i*2),.13,.008,.008,.006)}line(trim,.005,[-.13,1.05,.10],[0,1.05,.12],[.13,1.05,.10]);}
+        else if(style===6){for(const s of sides){line(trim,.013,[s*.12,1.38,.09],[s*.04,1.21,.136],[s*.13,1.06,.1]);sphere(trim,s*.13,1.36,.106,.03,.02,.015)}for(let i=0;i<7;i++)sphere(trim,-.09+i*.03,1.08,.117,.009,.009,.009)}
+        else if(style===7){for(let j=0;j<10;j++)line(trim,.003,[-.13,1.04+j*.028,.10],[0,1.04+j*.028,.123],[.13,1.04+j*.028,.10]);}
+        else if(style===8){for(const s of sides)line(white,.013,[s*.06,1.43,.075],[s*.12,1.37,.11],[0,1.32,.132]);for(let i=0;i<5;i++)sphere(white,0,1.04+i*.06,.123,.007,.007,.006)}
+      }
       if (main) {
         shape(0x24435b, [
             [.97, .149, .114, .004],
@@ -336,12 +348,12 @@ export function people(T, scene, world) {
     return specs;
   }
 
-  function avatar(index = 0, elder = false) {
+  function avatar(index = 0, elder = false, profileData = null) {
     const root = new T.Group(),
       g = new T.Group();
     root.add(g);
     scene.add(root);
-    const specs = model(index, elder);
+    const specs = model(index, elder, profileData?.outfit??null);
 
     function part(name, parent, x, y, z) {
       return mesh(specs[name], combined, x, y, z, 1, 1, 1, parent);
@@ -379,6 +391,12 @@ export function people(T, scene, world) {
     mesh(cyl, M.black, 0, 0, 0, .039, .32, .039, hammer);
     mesh(ball, M.purple, 0, .16, 0, .105, .077, .077, hammer);
     hammer.visible = false;
+    const support=new T.Group(),wheelchair=new T.Group(),bandage=new T.Group(),crutch=new T.Group();root.add(support,wheelchair);g.add(bandage,crutch);
+    const rod=(p,x,y,z,w,h,d,rz=0)=>mesh(cyl,M.metal,x,y,z,w,h,d,p,0,0,rz);
+    rod(crutch,.29,.45,.13,.035,.87,.035,-.11);mesh(cube,M.black,.24,.86,.13,.16,.05,.085,crutch);mesh(cube,M.black,.33,.02,.13,.08,.04,.08,crutch);
+    mesh(cube,M.desk,-.095,.30,.005,.165,.33,.16,bandage);for(let i=0;i<5;i++)mesh(cube,M.paper,-.095,.18+i*.06,.09,.17,.025,.014,bandage,0,0,.10);
+    mesh(cube,M.black,0,.48,.02,.48,.055,.48,wheelchair);mesh(cube,M.black,0,.74,-.19,.46,.45,.055,wheelchair);for(const s of [-1,1]){mesh(cyl,M.black,s*.29,.30,0,.58,.075,.58,wheelchair,0,0,Math.PI/2);mesh(cyl,M.silver,s*.337,.30,0,.43,.02,.43,wheelchair,0,0,Math.PI/2);mesh(cyl,M.black,s*.22,.10,.35,.19,.055,.19,wheelchair,0,0,Math.PI/2);rod(wheelchair,s*.24,.39,.08,.036,.74,.036);mesh(cube,M.metal,s*.19,.12,.36,.17,.045,.21,wheelchair)}
+    crutch.visible=false;bandage.visible=false;wheelchair.visible=false;
     root.traverse(o => {
       o.castShadow = false
     });
@@ -393,7 +411,7 @@ export function people(T, scene, world) {
       arms,
       carry,
       hammer,
-      phase: index * 1.86
+      profileData,crutch,wheelchair,bandage,phase: index * 1.86
     };
   }
 
@@ -448,6 +466,17 @@ export function people(T, scene, world) {
         elbow.rotation.x = -1.235;
         shoulder.rotation.z = -s * .015
       }
+    }
+    const e=a.profileData;
+    if(e){
+      const k=e.gait, f=(k===3?.65:k===4?1.12:k===5?1.24:1), sway=Math.sin(p*f);
+      a.g.scale.set(1,k===6?.82:1,1);
+      a.crutch.visible=k===7||e.health==='腿部骨折'||e.health==='摔倒扭伤';
+      a.bandage.visible=['腿部骨折','摔倒扭伤','货物砸伤昏迷'].includes(e.health);
+      a.wheelchair.visible=k===8 && mode!=='bed' && mode!=='fallen';
+      if(walking){a.g.rotation.z=sway*(k===2?.075:k===9?.05:.017);a.body.rotation.y=sway*(k===2?.19:.05);a.g.position.y=Math.abs(sway)*(k===5?.013:.027);for(const l of a.legs){l.hip.rotation.x=sway*(k===4?.67:k===5?.25:k===3?.31:.47)*l.s;l.knee.rotation.x=.10+Math.max(0,-l.s*sway)*(k===9&&l.s===-1?.15:.53)}for(const l of a.arms){if(!a.carry.visible)l.shoulder.rotation.x=-sway*(k===1?.65:k===3?.18:.35)*l.s}if(a.crutch.visible){a.arms[1].shoulder.rotation.x=-.28;a.arms[1].elbow.rotation.x=-.38;a.crutch.rotation.x=.12*sway}}
+      if(a.wheelchair.visible){a.g.position.y=-.30;for(const l of a.legs){l.hip.rotation.x=-1.5;l.knee.rotation.x=1.5}for(const l of a.arms){l.shoulder.rotation.x=-.36+(walking?sway*.45*l.s:0);l.elbow.rotation.x=-.65}}
+      if(mode==='bed'||mode==='fallen'){a.g.rotation.x=-Math.PI/2;a.g.position.y=mode==='bed'?.72:.15;a.g.position.z=.78;a.body.rotation.set(0,0,0);a.body.position.set(0,0,0);a.crutch.visible=false}else a.g.position.z=0;
     }
     a.hammer.visible = mode === 'massage';
     if (a.hammer.visible) {
