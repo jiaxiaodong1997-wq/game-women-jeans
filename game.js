@@ -1,0 +1,1628 @@
+import * as T from './vendor/three.module.min.js';
+import {
+  makeFactory
+} from './factory.js';
+import {
+  people
+} from './people.js';
+import {
+  bay,
+  newOrder,
+  restoreOrder,
+  makePicker,
+  inWarehouse,
+  surplus,
+  missing
+} from './orders.js';
+const $ = id => document.getElementById(id),
+  clamp = (v, a, b) => Math.max(a, Math.min(b, v)),
+  sum = o => Object.values(o).reduce((a, b) => a + b, 0),
+  money = v => '$' + (v / 100).toFixed(2),
+  SKUS = ['T35', 'T36', 'T45', 'T04', 'T01', 'T57', 'T60', 'T68'],
+  RANKS = [
+    [0, '打包新人', 0],
+    [10, '小包', 500],
+    [20, '中包', 800],
+    [30, '大包', 1200],
+    [60, '超级大包', 1800],
+    [100, '包王', 3000],
+    [200, '包皇', 5000],
+    [500, '包神', 10000],
+    [1000, '包仙', 20000],
+    [3000, '包圣', 50000],
+    [10000, '牛仔祖师', 100000]
+  ],
+  WEALTH = [
+    [0, '天选牛马'],
+    [10000, '打工精英'],
+    [100000, '小老板'],
+    [1000000, '实业家'],
+    [10000000, '跨境大亨'],
+    [100000000, '牛仔教父'],
+    [1000000000, '商业巨鳄']
+  ];
+const ACH = [
+  ['first', '第一件牛仔裤', '亲手打包1件', 100, s => s.manual >= 1],
+  ['thirty', '打包圣体', '亲手打包30件', 1000, s => s.manual >= 30],
+  ['massage', '按摩大师', '按摩10次', 500, s => s.massages >= 10],
+  ['jump', '仓库跑酷王', '跳跃100次', 1000, s => s.jumps >= 100],
+  ['roll', '滚地葫芦', '翻滚50次', 1000, s => s.rolls >= 50],
+  ['time', '牛马之王', '在线工作30分钟', 3000, s => s.play >= 1800],
+  ['cash', '第一桶金', '累计收入$100', 2000, s => s.gross >= 10000],
+  ['hire', '终于当老板了', '首次雇人', 1000, s => s.hired >= 1],
+  ['auto', '甩手掌柜', '员工打包500件', 10000, s => s.auto >= 500],
+  ['relax', '躺着赚钱', '按摩期间员工完成10件', 2000, s => s.relax >= 10],
+  ['empire', '牛仔帝国', '累计雇佣20人', 50000, s => s.hired >= 20],
+  ['export', '扬帆出海', '首批海外仓销售', 2500, s => s.exports > 0],
+  ['rebuild', '东山再起', '破产后重启经营', 2000, s => s.restarts > 0]
+];
+const EQUIP = [
+  ['bench', '高级打包台', 15000, '人工及员工打包速度+35%'],
+  ['machine', '自动打包机', 200000, '每12秒自动装袋3件，消耗库存'],
+  ['line', '牛仔生产线', 1000000, '每30秒补充24件库存，产生原料费'],
+  ['robot', '自动拣货机器人', 3000000, '每15秒自动完成4件订单'],
+  ['fork', '电动叉车', 80000, '骑乘加速，便于仓库搬运'],
+  ['overseas', '美国海外仓', 10000000, '解锁海外发货和高利润订单'],
+  ['car', '厂区电动车', 500000, '厂区快速移动'],
+  ['ai', 'AI经营助手', 350000, '提高订单流入和员工效率']
+];
+
+function fresh() {
+  return {
+    cash: 0,
+    manual: 0,
+    auto: 0,
+    gross: 0,
+    expense: 0,
+    orders: 0,
+    energy: 100,
+    jumps: 0,
+    rolls: 0,
+    massages: 0,
+    play: 0,
+    relax: 0,
+    hired: 0,
+    exports: 0,
+    restarts: 0,
+    staff: [],
+    inventory: Object.fromEntries(SKUS.map(k => [k, 120])),
+    demand: 120,
+    rank: 0,
+    ach: {},
+    equip: {},
+    expansion: 0,
+    platform: 0,
+    shipments: [],
+    event: '正常运营',
+    eventFactor: 1,
+    eventUntil: 0,
+    broken: false,
+    bankrupt: false,
+    loan: 0,
+    nextId: 1,
+    day: 1,
+    order: null,
+    saved: Date.now(),
+    sound: true,
+    quality: 'normal'
+  }
+}
+const SAVE = 'denim-empire-v1.0';
+let S = fresh();
+try {
+  const v = JSON.parse(localStorage.getItem(SAVE) || 'null');
+  if (v && typeof v.cash === 'number' && v.inventory && Array.isArray(v.staff)) {
+    S = {
+      ...S,
+      ...v
+    };
+    S.inventory = {
+      ...fresh().inventory,
+      ...v.inventory
+    }
+  }
+} catch (e) {}
+
+function makeOrder(first = false) {
+  S.order = newOrder(SKUS, first)
+}
+S.order = restoreOrder(S.order, SKUS);
+const advancePicker = makePicker();
+const unreserved = () => SKUS.reduce((n, k) => n + surplus(S, k), 0);
+let discardSave = false;
+
+function save() {
+  if (discardSave) return;
+  S.saved = Date.now();
+  try {
+    const v = {
+      ...S,
+      inventory: {
+        ...S.inventory
+      }
+    };
+    for (const n of staffActors.values())
+      if (n.reserved && n.sku) {
+        v.inventory[n.sku]++;
+        v.demand++
+      } localStorage.setItem(SAVE, JSON.stringify(v))
+  } catch (e) {}
+}
+
+function credit(c) {
+  S.cash += c;
+  S.gross += c
+}
+
+function cost(c) {
+  S.cash -= c;
+  S.expense += c
+}
+
+function stock() {
+  return sum(S.inventory)
+}
+
+function availableSKU() {
+  return SKUS.find(k => surplus(S, k) > 0)
+}
+
+function autoBatch(n, wage = 18) {
+  let count = Math.min(n, Math.floor(S.demand), unreserved());
+  if (S.broken || S.bankrupt || count <= 0) return 0;
+  for (let i = 0; i < count; i++) {
+    let k = availableSKU();
+    S.inventory[k]--
+  }
+  S.demand -= count;
+  credit(count * 100);
+  cost(count * wage);
+  S.auto += count;
+  return count
+}
+let offline = 0;
+const secs = clamp((Date.now() - S.saved) / 1000, 0, 14400);
+if (secs > 60 && !S.bankrupt && !S.broken) {
+  S.demand = Math.min(5000, S.demand + Math.floor(secs / 7) * (1 + S.platform));
+  const before = S.cash;
+  autoBatch(Math.floor(secs / 32 * S.staff.length) + Math.floor(secs / 12) * (S.equip.machine ? 3 : 0) + Math.floor(secs
+    / 15) * (S.equip.robot ? 4 : 0));
+  offline = S.cash - before
+}
+let toastTimer = 0,
+  audio = null;
+
+function tone(freq = 660, len = .09) {
+  if (!S.sound) return;
+  try {
+    audio ??= new(window.AudioContext || window.webkitAudioContext)();
+    if (audio.state === 'suspended') audio.resume();
+    const o = audio.createOscillator(),
+      g = audio.createGain();
+    o.frequency.value = freq;
+    o.type = 'sine';
+    g.gain.setValueAtTime(.035, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + len);
+    o.connect(g);
+    g.connect(audio.destination);
+    o.start();
+    o.stop(audio.currentTime + len)
+  } catch (e) {}
+}
+
+function toast(t, gold = false) {
+  $('toast').textContent = t;
+  $('toast').className = 'toast show' + (gold ? ' gold' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').className = 'toast', gold ? 3400 : 2200);
+  if (gold) {
+    tone(520, .16);
+    setTimeout(() => tone(780, .18), 120);
+    setTimeout(() => tone(1040, .22), 250)
+  }
+}
+
+function coins(v) {
+  $('coins').textContent = '+' + money(v);
+  $('coins').className = 'coins';
+  void $('coins').offsetWidth;
+  $('coins').className = 'coins pop';
+  tone(850, .08)
+}
+
+function milestones() {
+  while (S.rank + 1 < RANKS.length && S.manual >= RANKS[S.rank + 1][0]) {
+    S.rank++;
+    const r = RANKS[S.rank];
+    credit(r[2]);
+    toast('晋级 · ' + r[1] + '  奖金 ' + money(r[2]), true);
+    coins(r[2])
+  }
+  for (const [id, name, desc, reward, test] of ACH)
+    if (!S.ach[id] && test(S)) {
+      S.ach[id] = true;
+      credit(reward);
+      toast('成就解锁 · ' + name + '  ' + money(reward), true)
+    }
+}
+const scene = new T.Scene();
+scene.background = new T.Color(0xdce5ec);
+scene.fog = new T.FogExp2(0xd3d7d6, .023);
+const renderer = new T.WebGLRenderer({
+  antialias: true,
+  powerPreference: 'high-performance'
+});
+renderer.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'high' ? 1.75 : 1.18));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = T.SRGBColorSpace;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.10;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+$('scene').appendChild(renderer.domElement);
+const camera = new T.PerspectiveCamera(innerWidth > innerHeight ? 59 : 70, innerWidth / innerHeight, .055, 65);
+scene.add(new T.HemisphereLight(0xf3f6ff, 0xc5ad99, 1.91));
+const sun = new T.DirectionalLight(0xfff9ed, 1.54);
+sun.position.set(-4, 10, -7);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1536, 1536);
+Object.assign(sun.shadow.camera, {
+  left: -12,
+  right: 12,
+  top: 15,
+  bottom: -15,
+  near: .2,
+  far: 43
+});
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.normalBias = .022;
+sun.shadow.bias = -.00022;
+scene.add(sun);
+const bounce = new T.DirectionalLight(0xd9edff, .79);
+bounce.position.set(3, 4, 8);
+scene.add(bounce);
+const world = makeFactory(T, renderer, scene, SKUS);
+const {
+  obs,
+  targets,
+  packTarget,
+  draw,
+  crew,
+  fans,
+  dynamic,
+  cube,
+  ball,
+  cyl,
+  packet,
+  mat,
+  mesh,
+  M
+} = world;
+
+const staffActors = new Map();
+const {
+  pose,
+  avatar
+} = people(T, scene, world);
+const player = avatar();
+player.root.position.set(bay.x, 0, 1.78);
+player.root.rotation.y = Math.PI;
+for (let i = 0; i < crew.length; i++) {
+  let c = crew[i],
+    a = avatar(i + 1, c.elder);
+  a.root.position.set(c.x, 0, c.z);
+  a.root.rotation.y = c.angle;
+  pose(a, 'type');
+  dynamic.push(a)
+}
+const upgradesVisual = {};
+
+function addVisual(id) {
+  if (upgradesVisual[id]) return;
+  let g = new T.Group();
+  scene.add(g);
+  upgradesVisual[id] = g;
+  const add = (x, y, z, w, h, d, m) => mesh(cube, m, x, y, z, w, h, d, g);
+  if (id === 'machine' || id === 'line' || id === 'robot') {
+    g.position.set(id === 'machine' ? 2.2 : id === 'line' ? 6.5 : 4, 0, id === 'robot' ? 10.3 : 6.6);
+    add(0, .43, 0, 1.45, .85, .72, M.metal);
+    add(0, .96, 0, 1.45, .17, .72, M.blue);
+    add(0, 1.14, 0, .5, .23, .5, M.screen);
+    if (id === 'robot') add(0, .3, .65, .6, .44, .65, M.blue)
+  } else if (id === 'fork' || id === 'car') {
+    g.position.set(7.7, 0, 13.9);
+    add(0, .35, 0, .7, .38, 1.15, id === 'fork' ? M.tape : M.blue);
+    add(0, .76, .18, .56, .46, .5, M.black);
+    for (const a of [-1, 1])
+      for (const b of [-1, 1]) mesh(cyl, M.black, a * .36, .2, b * .4, .36, .13, .36, g, 0, 0, Math.PI / 2);
+    if (id === 'fork') {
+      add(0, .65, -.66, .08, 1.2, .08, M.metal);
+      for (const a of [-1, 1]) add(a * .23, .12, -1, .09, .06, .75, M.metal)
+    }
+  } else if (id === 'bench') {
+    g.position.set(-1.72, .82, -7.83);
+    add(0, .10, 0, .34, .20, .35, M.blue)
+  } else if (id === 'overseas') {
+    g.position.set(4, 0, 14.0);
+    add(0, .65, 0, 1.8, 1.3, .75, M.blue)
+  } else if (id === 'ai') {
+    g.position.set(-7.3, .82, 13.5);
+    add(.5, .22, 0, .34, .44, .25, M.blue)
+  }
+}
+for (const k of Object.keys(S.equip))
+  if (S.equip[k]) addVisual(k);
+const cell = .32,
+  OX = -8.8,
+  OZ = -10.8,
+  NX = Math.floor(17.6 / cell) + 1,
+  NZ = Math.floor(25.6 / cell) + 1;
+
+function free(x, z, r = .24) {
+  return x > -8.74 && x < 8.74 && z > -10.74 && z < 14.74 && !obs.some(o => Math.abs(x - o.x) < o.w / 2 + r && Math.abs(
+    z - o.z) < o.d / 2 + r)
+}
+const nodes = [];
+for (let j = 0; j < NZ; j++)
+  for (let i = 0; i < NX; i++) {
+    let x = OX + i * cell,
+      z = OZ + j * cell;
+    nodes.push({
+      x,
+      z,
+      ok: free(x, z, .26)
+    })
+  }
+
+function nearestNode(x, z) {
+  let best = -1,
+    dist = Infinity;
+  for (let i = 0; i < nodes.length; i++) {
+    let a = nodes[i];
+    if (!a.ok) continue;
+    let d = (a.x - x) ** 2 + (a.z - z) ** 2;
+    if (d < dist) {
+      dist = d;
+      best = i
+    }
+  }
+  return best
+}
+
+function route(x, z, tx, tz) {
+  let start = nearestNode(x, z),
+    end = nearestNode(tx, tz);
+  if (start < 0 || end < 0) return [];
+  let open = [start],
+    came = new Int32Array(nodes.length).fill(-1),
+    gs = new Float32Array(nodes.length).fill(Infinity),
+    closed = new Uint8Array(nodes.length);
+  gs[start] = 0;
+  const heur = i => Math.abs(i % NX - end % NX) + Math.abs(Math.floor(i / NX) - Math.floor(end / NX));
+  while (open.length) {
+    let bi = 0;
+    for (let i = 1; i < open.length; i++)
+      if (gs[open[i]] + heur(open[i]) < gs[open[bi]] + heur(open[bi])) bi = i;
+    let cur = open.splice(bi, 1)[0];
+    if (cur === end) {
+      let out = [];
+      for (let c = end; c !== start && c >= 0; c = came[c]) out.push(nodes[c]);
+      return out.reverse()
+    }
+    if (closed[cur]) continue;
+    closed[cur] = 1;
+    for (const [dx, dz] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1]
+      ]) {
+      let a = cur % NX + dx,
+        b = Math.floor(cur / NX) + dz;
+      if (a < 0 || a >= NX || b < 0 || b >= NZ) continue;
+      let n = b * NX + a;
+      if (!nodes[n].ok || closed[n] || gs[cur] + 1 >= gs[n]) continue;
+      gs[n] = gs[cur] + 1;
+      came[n] = cur;
+      open.push(n)
+    }
+  }
+  return []
+}
+
+function staffSpawn(e) {
+  let a = avatar(e.id % 5 + 1, e.elder);
+  a.root.position.set(-5.45, 0, .8 + (e.id % 3) * .35);
+  staffActors.set(e.id, {
+    a,
+    stage: 'idle',
+    path: [],
+    timer: 0,
+    sku: null,
+    goal: null,
+    reserved: false
+  });
+  return staffActors.get(e.id)
+}
+
+function setGoal(n, t, stage) {
+  n.goal = t;
+  n.stage = stage;
+  n.path = route(n.a.root.position.x, n.a.root.position.z, t.x, t.z);
+  if (!n.path.length && Math.hypot(n.a.root.position.x - t.x, n.a.root.position.z - t.z) > 1) {
+    n.stage = 'idle';
+    if (n.reserved) {
+      S.inventory[n.sku]++;
+      S.demand++;
+      n.reserved = false
+    }
+    n.a.carry.visible = false;
+    n.sku = null;
+    return false
+  }
+  return true
+}
+for (const e of S.staff.slice(0, 12)) staffSpawn(e);
+let action = '',
+  actionTime = 0,
+  resting = false,
+  seated = false,
+  running = false,
+  riding = false,
+  nearest = null,
+  modalTab = 'overview',
+  hireOffice = 1,
+  uiTick = 0,
+  saveTick = 0,
+  eventTick = 0,
+  demandTick = 0,
+  plantTick = 0,
+  machineTick = 0,
+  robotTick = 0,
+  virtualTick = 0,
+  payTick = 0;
+
+function updateStaff(dt) {
+  for (const e of S.staff.slice(0, 12)) {
+    let n = staffActors.get(e.id) || staffSpawn(e),
+      a = n.a;
+    let mode = 'idle';
+    if (S.bankrupt || S.broken) {
+      pose(a, 'idle', dt);
+      continue
+    }
+    if (n.stage === 'idle') {
+      if (e.energy < 20 || e.mood < 20) {
+        n.timer = 4;
+        n.stage = 'rest'
+      } else if (unreserved() > 0 && S.demand >= 1) {
+        n.sku = availableSKU();
+        const t = {
+          x: bay.x + ((e.id % 3) - 1) * .61,
+          z: bay.z - .48 * (Math.floor(e.id / 3) % 4)
+        };
+        if (setGoal(n, t, 'toZone')) {
+          S.inventory[n.sku]--;
+          S.demand--;
+          n.reserved = true
+        }
+      }
+    } else if (n.path.length) {
+      let t = n.path[0],
+        dx = t.x - a.root.position.x,
+        dz = t.z - a.root.position.z,
+        d = Math.hypot(dx, dz);
+      if (d < .08) n.path.shift();
+      else {
+        let speed = (1.8 + e.skill * .17) * (e.role === '拣货优先' ? 1.2 : 1) * (S.equip.ai ? 1.2 : 1);
+        let step = Math.min(d, speed * dt);
+        a.root.position.x += dx / d * step;
+        a.root.position.z += dz / d * step;
+        a.root.rotation.y = Math.atan2(dx, dz);
+        mode = 'walk'
+      }
+    } else if (n.stage === 'toZone') {
+      n.stage = 'pick';
+      n.timer = .9;
+      mode = 'pick'
+    } else if (n.stage === 'pick') {
+      mode = 'pick';
+      n.timer -= dt;
+      if (n.timer <= 0) {
+        a.carry.visible = true;
+        setGoal(n, {
+          x: packTarget.x,
+          z: packTarget.z + (e.id % 2 === 0 ? -.71 : .71)
+        }, 'toPack')
+      }
+    } else if (n.stage === 'toPack') {
+      n.stage = 'pack';
+      n.timer = (2.0 / (1 + e.skill * .12)) / (S.equip.bench ? 1.35 : 1) / (e.role === '打包优先' ? 1.25 : 1);
+      a.root.rotation.y = Math.PI / 2
+    } else if (n.stage === 'pack') {
+      mode = 'pick';
+      n.timer -= dt;
+      if (n.timer <= 0) {
+        if (n.reserved) {
+          credit(100);
+          cost(e.elder ? 22 : 18);
+          S.auto++;
+          e.packed++;
+          e.energy = Math.max(0, e.energy - 3);
+          e.mood = Math.max(0, e.mood - .35);
+          if (action === 'massage') S.relax++;
+          n.reserved = false
+        }
+        a.carry.visible = false;
+        n.stage = 'idle';
+        n.sku = null
+      }
+    } else if (n.stage === 'rest') {
+      mode = 'sit';
+      n.timer -= dt;
+      e.energy = Math.min(100, e.energy + dt * 20);
+      e.mood = Math.min(100, e.mood + dt * 10);
+      if (n.timer <= 0) n.stage = 'idle'
+    }
+    pose(a, mode, dt)
+  }
+}
+
+function proximity() {
+  let pos = player.root.position,
+    best = null,
+    d = 1.20;
+  for (const t of targets) {
+    let k = Math.hypot(pos.x - t.x, pos.z - t.z);
+    if (k < d) {
+      best = t;
+      d = k
+    }
+  }
+  return best
+}
+
+function canAct() {
+  return !S.bankrupt && !action && !resting
+}
+
+function use() {
+  if (!canAct() || seated) return;
+  if (riding) {
+    riding = false;
+    toast('已下车');
+    return
+  }
+  const t = proximity();
+  if (!t) {
+    toast('靠近打包台、办公室或设备再互动');
+    return
+  }
+  if (t.type === 'pack') sit();
+  else if (t.type === 'hire') {
+    hireOffice = t.office;
+    openModal('hire')
+  } else if (t.type === 'office') openModal('overview');
+  else if (t.type === 'upgrade') openModal('equipment');
+  else if (t.type === 'shipping') openModal('trade');
+  else if (t.type === 'food') food();
+  else if (t.type === 'lounge') rest();
+  else if (t.type === 'vehicle') {
+    if (!S.equip.fork && !S.equip.car) {
+      openModal('equipment');
+      return
+    }
+    riding = !riding;
+    toast(riding ? '驾驶模式 · 摇杆控制' : '已下车')
+  }
+}
+
+function sit() {
+  if (action) return;
+  if (seated) {
+    seated = false;
+    guided = null;
+    holdPack = null;
+    toast('继续工作');
+    return
+  }
+  if (!canAct() || riding) return;
+  if (Math.hypot(player.root.position.x - packTarget.x, player.root.position.z - packTarget.z) > 1.4) {
+    toast('请先靠近木凳及打包台');
+    return
+  }
+  guided = null;
+  seated = true;
+  yaw = nearestAngle(viewYaw, -1.15);
+  pitch = .29;
+  riding = false;
+  player.root.position.set(packTarget.x, 0, packTarget.z);
+  player.root.rotation.y = Math.PI / 2;
+  toast('已坐下 · 点按或长按打包')
+}
+const finishedBags = new T.Group();
+scene.add(finishedBags);
+finishedBags.position.set(-1.818, .82, -7.492);
+for (let i = 0; i < 8; i++) {
+  const a = mesh(packet, M.purple, 0, .035 + i * .069, 0, .412, .075, .269, finishedBags, (i % 3 - 1) * .08);
+  a.visible = false;
+  const l = mesh(cube, M.paper, .10, .07 + i * .069, .07, .11, .004, .075, finishedBags);
+  l.visible = false
+}
+
+function updateFinishedBags() {
+  let n = (S.manual + S.auto) % 8;
+  finishedBags.children.forEach((a, i) => a.visible = i < n * 2)
+}
+
+function pack() {
+  if (!seated || !canAct() || !$('modal').hidden) return;
+  const o = S.order,
+    k = Object.keys(o.ready).find(k => o.ready[k] > 0);
+  if (!k) {
+    holdPack = null;
+    toast('到仓库后会自动拣货');
+    return
+  }
+  if (S.energy < 2) {
+    holdPack = null;
+    toast('体力不足，先按摩或休息');
+    return
+  }
+  o.ready[k]--;
+  o.packed[k]++;
+  credit(100);
+  S.manual++;
+  S.energy = clamp(S.energy - 1.4, 0, 100);
+  action = 'pack';
+  actionTime = S.equip.bench ? .28 : .45;
+  coins(100);
+  if (Object.keys(o.need).every(k => o.packed[k] >= o.need[k])) {
+    holdPack = null;
+    S.orders++;
+    makeOrder();
+    toast('订单完成！新订单已生成')
+  }
+  milestones();
+  save()
+}
+
+function moveAction(k, d) {
+  if (!canAct() || seated || riding) return;
+  if (k === 'jump') {
+    S.jumps++;
+    S.energy = clamp(S.energy - 2, 0, 100)
+  }
+  if (k === 'roll') {
+    S.rolls++;
+    S.energy = clamp(S.energy - 3, 0, 100)
+  }
+  action = k;
+  actionTime = d;
+  milestones()
+}
+
+function massage() {
+  if (!canAct()) return;
+  action = 'massage';
+  actionTime = 2.4;
+  S.massages++;
+  toast('按摩锤上线 · 恢复体力');
+  milestones()
+}
+
+function food() {
+  if (S.cash < 200) {
+    toast('咖啡和盒饭需要 $2');
+    return
+  }
+  cost(200);
+  S.energy = Math.min(100, S.energy + 65);
+  toast('补能成功 · 体力 +65');
+  save()
+}
+
+function rest() {
+  if (seated) {
+    seated = false;
+    holdPack = null;
+  }
+  if (resting) {
+    resting = false;
+    toast('休息结束');
+    return
+  }
+  if (action) return;
+  resting = true;
+  riding = false;
+  toast('休息恢复体力，再按一次起身')
+}
+
+function wealth() {
+  return WEALTH.filter(r => S.gross - S.expense >= r[0]).at(-1)?.[1] || WEALTH[0][1]
+}
+
+function hirePrice() {
+  return 3000 + Math.max(0, S.staff.length) * 1400
+}
+
+function capacity() {
+  return 6 + S.expansion * 6
+}
+
+function hire() {
+  const p = hirePrice();
+  if (S.staff.length >= capacity() || S.cash < p) {
+    toast('资金或工位不足');
+    return
+  }
+  cost(p);
+  const id = S.nextId++;
+  S.staff.push({
+    id,
+    name: (hireOffice === 2 ? '老师傅' : '员工') + ' ' + String(id).padStart(2, '0'),
+    elder: hireOffice === 2,
+    skill: 1,
+    energy: 100,
+    mood: 90,
+    loyalty: 85,
+    role: '综合',
+    packed: 0
+  });
+  S.hired++;
+  if (S.staff.length <= 12) staffSpawn(S.staff.at(-1));
+  milestones();
+  save();
+  renderModal();
+  toast('招聘成功！员工开始自动工作', true)
+}
+
+function fire(id) {
+  let n = staffActors.get(id);
+  if (n) {
+    if (n.reserved) {
+      S.inventory[n.sku]++;
+      S.demand++
+    }
+    scene.remove(n.a.root);
+    staffActors.delete(id)
+  }
+  S.staff = S.staff.filter(e => e.id !== id);
+  save();
+  renderModal()
+}
+
+function expand() {
+  let p = 10000 * Math.pow(1.8, S.expansion);
+  if (S.cash < Math.ceil(p)) return;
+  cost(Math.ceil(p));
+  S.expansion++;
+  toast('扩张成功 · 工位 +6，订单容量提高', true);
+  save();
+  renderModal()
+}
+
+function buy(k) {
+  let d = EQUIP.find(e => e[0] === k);
+  if (!d || S.equip[k] || S.cash < d[2]) return;
+  cost(d[2]);
+  S.equip[k] = true;
+  addVisual(k);
+  save();
+  renderModal();
+  toast('设备已安装 · ' + d[1], true)
+}
+
+function replenish(k) {
+  if (S.cash < 600) return;
+  cost(600);
+  S.inventory[k] += 30;
+  save();
+  renderModal();
+  toast(k + ' 补货30件')
+}
+
+function sendShipment() {
+  if (!S.equip.overseas || S.cash < 6000 || unreserved() < 60) return;
+  cost(6000);
+  for (let i = 0; i < 60; i++) S.inventory[availableSKU()]--;
+  S.shipments.push({
+    at: S.play + 90 + (S.event === '货代延误' ? 60 : 0),
+    n: 60
+  });
+  save();
+  renderModal();
+  toast('海外仓发货60件，预计90秒后结算')
+}
+
+function eventNow() {
+  const es = [
+    ['黑五爆单', 2.8],
+    ['爆款牛仔裤', 1.8],
+    ['淡季', .55],
+    ['平台降价', .7],
+    ['货代延误', .85],
+    ['正常运营', 1],
+    ['竞争对手降价', .7],
+    ['大客户订单', 2.2],
+    ['设备故障', 1]
+  ];
+  let e = es[Math.floor(Math.random() * es.length)];
+  S.event = e[0];
+  S.eventFactor = e[1];
+  S.eventUntil = S.play + 60;
+  if (e[0] === '设备故障' && (S.equip.machine || S.equip.line || S.equip.robot)) S.broken = true;
+  toast('经营事件 · ' + S.event, true)
+}
+
+function tick(dt) {
+  if (S.bankrupt) return;
+  S.play += dt;
+  updateStaff(dt);
+  demandTick += dt;
+  eventTick += dt;
+  plantTick += dt;
+  machineTick += dt;
+  robotTick += dt;
+  virtualTick += dt;
+  payTick += dt;
+  if (demandTick >= 3) {
+    demandTick -= 3;
+    S.demand = Math.min(250 + S.expansion * 300, S.demand + Math.max(1, Math.round((2 + S.platform * 2 + (S.equip.ai ? 2
+      : 0)) * S.eventFactor)))
+  }
+  if (eventTick >= 95) {
+    eventTick = 0;
+    eventNow()
+  }
+  if (S.eventUntil && S.play >= S.eventUntil) {
+    S.event = '正常运营';
+    S.eventFactor = 1;
+    S.eventUntil = 0
+  }
+  if (machineTick >= 12) {
+    machineTick = 0;
+    if (S.equip.machine) autoBatch(3, 8)
+  }
+  if (robotTick >= 15) {
+    robotTick = 0;
+    if (S.equip.robot) autoBatch(4, 7)
+  }
+  if (plantTick >= 30) {
+    plantTick = 0;
+    if (S.equip.line && !S.broken && S.cash >= 240) {
+      cost(240);
+      for (let k of SKUS) S.inventory[k] += 3
+    }
+  }
+  if (virtualTick >= 30) {
+    virtualTick = 0;
+    if (S.staff.length > 12) autoBatch(S.staff.length - 12, 20)
+  }
+  if (payTick >= 60) {
+    payTick = 0;
+    S.day++;
+    if (S.staff.length || S.equip.machine || S.expansion) cost(100 + S.staff.length * 15 + S.expansion * 50);
+    if (S.cash < 0) {
+      S.bankrupt = true;
+      toast('资金链断裂 · 工厂暂停经营', true);
+      openModal('overview')
+    }
+  }
+  for (let i = S.shipments.length - 1; i >= 0; i--) {
+    let sh = S.shipments[i];
+    if (sh.at <= S.play) {
+      credit(sh.n * 245);
+      S.exports += sh.n;
+      S.shipments.splice(i, 1);
+      toast('海外仓到货销售 ' + money(sh.n * 245), true)
+    }
+  }
+  milestones()
+}
+const CATS = [
+  ['overview', '经营总览'],
+  ['hire', '招聘'],
+  ['staff', '员工'],
+  ['equipment', '设备'],
+  ['stock', '库存'],
+  ['trade', '跨境物流'],
+  ['ach', '成就'],
+  ['map', '地图'],
+  ['settings', '设置']
+];
+
+function btn(text, cmd, disabled = false, cls = '') {
+  return '<button ' + (disabled ? 'disabled ' : '') + 'class="' + cls + '" data-cmd="' + cmd + '">' + text + '</button>'
+}
+
+function card(title, desc, button = '') {
+  return '<div class="card row"><div><h4>' + title + '</h4><div class="muted">' + desc + '</div></div>' + button +
+    '</div>'
+}
+
+function openModal(tab) {
+  cancelInput();
+  modalTab = tab;
+  $('modal').hidden = false;
+  renderModal()
+}
+
+function renderModal() {
+  const t = modalTab;
+  $('modalTitle').textContent = CATS.find(x => x[0] === t)?.[1] || '经营中心';
+  $('tabs').innerHTML = CATS.map(([k, n]) => '<button data-tab="' + k + '" class="' + (t === k ? 'sel' : '') + '">' + n
+    + '</button>').join('');
+  let b = '';
+  if (t === 'overview') {
+    b = '<div class="grid">' + [
+        ['现金', money(S.cash)],
+        ['累计收入', money(S.gross)],
+        ['运营费用', money(S.expense)],
+        ['净经营收益', money(S.gross - S.expense)],
+        ['亲手打包', S.manual + ' 件'],
+        ['自动打包', S.auto + ' 件'],
+        ['财富称号', wealth()],
+        ['经营日', S.day],
+        ['待处理自动订单', Math.floor(S.demand)],
+        ['总库存', stock() + ' 件']
+      ].map(([k, v]) => '<div class="metric"><span class="muted">' + k + '</span><br><b>' + v + '</b></div>').join('') +
+      '</div><p>经营行情：' + S.event + ' · 员工 ' + S.staff.length + '/' + capacity() + ' · 手工每件 $1</p>';
+    b += card('扩张工厂 · ' + S.expansion + ' 级', '增加6个模拟工位、订单容量；12名员工以外采用后台统计。', btn('扩张 ' + money(Math.ceil(10000 * Math
+      .pow(1.8, S.expansion))), 'expand', S.cash < 10000 * Math.pow(1.8, S.expansion)));
+    if (S.broken) b += card('设备故障', '维修后员工及机器恢复', btn('维修 $15', 'repair', S.cash < 1500));
+    if (S.bankrupt) b += card('工厂破产', '选择小额救助恢复运营，或重启工厂（成就及累计记录保留）', btn('救助 $50', 'rescue') + btn('重启', 'restart',
+      false, 'danger'));
+    if (S.loan) b += card('救助欠款', money(S.loan), btn('还清', 'repay', S.cash < S.loan))
+  } else if (t === 'hire') {
+    let here = proximity();
+    let atOffice = here?.type === 'hire';
+    if (atOffice) hireOffice = here.office;
+    b = card('一号雇佣办公室', '四个办公工位 · 普通员工', btn('查看', 'office1', !atOffice || here.office !== 1)) + card('二号雇佣办公室',
+      '两位老师傅 · 老练型员工', btn('查看', 'office2', !atOffice || here.office !== 2));
+    b += card('当前招聘：' + (hireOffice === 1 ? '普通员工' : '老师傅'), '当前 ' + S.staff.length + '/' + capacity() +
+      ' 人；员工在仓库自动拣货，随后直接打包。', btn('雇佣 ' + money(hirePrice()), 'hire', !atOffice || S.staff.length >= capacity() || S
+        .cash < hirePrice() || S.bankrupt));
+    if (!atOffice) b += '<p>请关闭面板，亲自前往公共走廊另一侧的雇佣办公室，靠近门口后互动。</p>'
+  } else if (t === 'staff') {
+    if (!S.staff.length) b = '<p>还没有员工。攒够 $30 后前往招聘办公室。</p>';
+    for (const e of S.staff) {
+      b += card(e.name + ' · ' + e.role, '熟练度 ' + e.skill + ' ｜体力 ' + Math.round(e.energy) + ' ｜心情 ' + Math.round(e
+          .mood) + ' ｜忠诚 ' + Math.round(e.loyalty) + ' ｜打包 ' + e.packed, btn('培训 $5', 'train:' + e.id, S.cash < 500) +
+        btn('红包 $2', 'gift:' + e.id, S.cash < 200) + btn('调岗', 'role:' + e.id, false, 'alt') + btn('辞退', 'fire:' + e
+          .id, false, 'danger'))
+    }
+  } else if (t === 'equipment')
+    for (const [id, n, p, desc] of EQUIP) b += card(n, desc, btn(S.equip[id] ? '已拥有' : money(p), 'buy:' + id, !!S.equip[
+      id] || S.cash < p));
+  else if (t === 'stock') {
+    b = '<p>当前订单优先留货。补货每 30 件 $6，原地自动续拣。</p>';
+    for (const k of SKUS) b += card(k, '可用 ' + S.inventory[k] + ' 件', btn('补货 $6', 'stock:' + k, S.cash < 600))
+  } else if (t === 'trade') {
+    b = card('跨境店铺 · ' + ['未开店', 'Temu', 'Temu + SHEIN', '多平台经营'][Math.min(3, S.platform)], '增加自动订单来源及经营规模。', btn(S
+      .platform >= 3 ? '全部开通' : '开通 ' + money((S.platform + 1) * 10000), 'platform', S.platform >= 3 || S.cash < (S
+        .platform + 1) * 10000));
+    b += card('美国海外仓', S.equip.overseas ? '每票60件，运输约90秒，收入 $147；运费 $60。' : '购买美国海外仓设备后解锁。', btn('发货 $60', 'ship', !S
+      .equip.overseas || S.cash < 6000 || unreserved() < 60));
+    for (const sh of S.shipments) b += card('海外在途 ' + sh.n + ' 件', '预计剩余 ' + Math.ceil(sh.at - S.play) + ' 秒');
+    b += card('累计海外销量', S.exports + ' 件')
+  } else if (t === 'ach') {
+    b = '<p>当前称号：' + RANKS[S.rank][1] + ' ｜亲手打包 ' + S.manual + ' 件</p>';
+    for (const [n, r, p] of RANKS) b += card(r, n + ' 件 · 奖励 ' + money(p), n <= S.manual ? '✓ 已达成' : '');
+    for (const [id, n, d, p] of ACH) b += card(n, d + ' · ' + money(p), S.ach[id] ? '✓ 已解锁' : '未解锁')
+  } else if (t === 'map') {
+    b =
+      '<svg viewBox="0 0 360 300" style="width:100%;max-height:52vh;background:#26333a;border-radius:9px"><g stroke="#c0c6c6" stroke-width="2"><rect x="15" y="15" width="145" height="112" fill="#47616a"/><rect x="160" y="15" width="185" height="112" fill="#52685a"/><rect x="15" y="127" width="330" height="58" fill="#766e60"/><rect x="15" y="185" width="74" height="100" fill="#73634f"/><rect x="89" y="185" width="71" height="100" fill="#655c78"/><rect x="160" y="185" width="185" height="100" fill="#4b626e"/></g><g fill="white" font-size="12" text-anchor="middle"><text x="88" y="65">工作区 · 打包台</text><text x="250" y="65">仓库 · 自动拣货</text><text x="180" y="157">公共走廊</text><text x="52" y="223">一号招聘</text><text x="52" y="241">经营中心</text><text x="124" y="223">二号招聘</text><text x="124" y="241">补能站</text><text x="250" y="231">生产 / 发货</text></g><circle cx="'
+      + (15 + (player.root.position.x + 9) / 18 * 330) + '" cy="' + (15 + (player.root.position.z + 11) / 26 * 270) +
+      '" r="5" fill="#ffd46a" stroke="white"/></svg><p>黄点为当前位置。走进仓库即可自动拣齐整单，随后到工作区坐下打包。</p>'
+  } else if (t === 'settings') {
+    b = card('画质', '普通画质使用缓存阴影。高画质提高画面和地面反射的分辨率。', btn(S.quality === 'high' ? '切换普通' : '切换高画质', 'quality'));
+    b += card('音效', S.sound ? '已开启' : '已关闭', btn('切换', 'sound'));
+    b += card('存档', '自动保存至本机浏览器；不跨设备同步。', btn('立即保存', 'save'));
+    b += card('新游戏', '清除本机进度并重新开始。', btn('重置', 'reset', false, 'danger'))
+  }
+  $('body').innerHTML = b;
+}
+$('tabs').onclick = e => {
+  if (e.target.dataset.tab) {
+    modalTab = e.target.dataset.tab;
+    renderModal()
+  }
+};
+$('close').onclick = () => {
+  $('modal').hidden = true
+};
+$('body').onclick = e => {
+  let cmd = e.target.dataset.cmd;
+  if (!cmd) return;
+  let [c, id] = cmd.split(':');
+  if (c === 'hire') hire();
+  else if (c === 'office1' || c === 'office2') {
+    hireOffice = +c.slice(-1);
+    renderModal()
+  } else if (c === 'expand') expand();
+  else if (c === 'buy') buy(id);
+  else if (c === 'stock') replenish(id);
+  else if (c === 'ship') sendShipment();
+  else if (c === 'platform' && S.platform < 3 && S.cash >= (S.platform + 1) * 10000) {
+    cost((S.platform + 1) * 10000);
+    S.platform++;
+    save();
+    renderModal()
+  } else if (c === 'repair' && S.cash >= 1500) {
+    cost(1500);
+    S.broken = false;
+    save();
+    renderModal()
+  } else if (c === 'rescue' && S.bankrupt) {
+    const rescue = Math.max(5000, 5000 - S.cash);
+    S.cash += rescue;
+    S.loan += Math.ceil(rescue * 1.2);
+    S.bankrupt = false;
+    save();
+    renderModal()
+  } else if (c === 'repay' && S.cash >= S.loan) {
+    cost(S.loan);
+    S.loan = 0;
+    save();
+    renderModal()
+  } else if (c === 'restart' && S.bankrupt) {
+    S.restarts++;
+    S.bankrupt = false;
+    S.broken = false;
+    S.cash = 0;
+    S.loan = 0;
+    for (const e of [...S.staff]) fire(e.id);
+    for (const k in upgradesVisual) {
+      scene.remove(upgradesVisual[k]);
+      delete upgradesVisual[k]
+    }
+    S.equip = {};
+    S.expansion = 0;
+    S.platform = 0;
+    S.shipments = [];
+    S.inventory = Object.fromEntries(SKUS.map(k => [k, 120]));
+    S.demand = 120;
+    makeOrder(true);
+    milestones();
+    save();
+    renderModal()
+  } else if (['train', 'gift', 'role', 'fire'].includes(c)) {
+    let s = S.staff.find(e => e.id === +id);
+    if (!s) return;
+    if (c === 'fire') {
+      if (confirm('辞退 ' + s.name + '？')) fire(s.id)
+    } else if (c === 'train' && S.cash >= 500) {
+      cost(500);
+      s.skill++;
+      s.loyalty = Math.min(100, s.loyalty + 3)
+    } else if (c === 'gift' && S.cash >= 200) {
+      cost(200);
+      s.mood = Math.min(100, s.mood + 25);
+      s.loyalty = Math.min(100, s.loyalty + 8)
+    } else if (c === 'role') {
+      s.role = ['综合', '拣货优先', '打包优先'][(['综合', '拣货优先', '打包优先'].indexOf(s.role) + 1) % 3]
+    }
+    save();
+    renderModal()
+  } else if (c === 'quality') {
+    S.quality = S.quality === 'high' ? 'normal' : 'high';
+    renderer.setPixelRatio(Math.min(devicePixelRatio, S.quality === 'high' ? 1.75 : 1.18));
+    renderer.shadowMap.needsUpdate = true;
+    save();
+    renderModal()
+  } else if (c === 'sound') {
+    S.sound = !S.sound;
+    save();
+    renderModal()
+  } else if (c === 'save') {
+    save();
+    toast('已保存')
+  } else if (c === 'reset' && confirm('确定清除本机游戏进度？')) {
+    discardSave = true;
+    localStorage.removeItem(SAVE);
+    location.reload()
+  }
+};
+
+// Assistance goes to a room once, and never moves a stationary picker between styles.
+let guided = null,
+  holdPack = null,
+  pickPose = 0,
+  lastSku = '';
+const nearestAngle = (origin, target) => origin + Math.atan2(Math.sin(target - origin), Math.cos(target - origin));
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function objective() {
+  const pos = player.root.position;
+  if (S.bankrupt || seated || resting || riding || action === 'massage') return null;
+  const left = missing(S.order);
+  if (left.some(k => S.inventory[k] > 0)) return inWarehouse(pos) ? null : bay;
+  if (sum(S.order.ready) > 0) return distance(pos, packTarget) > 1.14 ? packTarget : null;
+  return null;
+}
+
+function guide() {
+  if (guided) {
+    guided = null;
+    ui();
+    return
+  }
+  const target = objective();
+  if (!target) return;
+  const p = player.root.position;
+  const path = route(p.x, p.z, target.x, target.z);
+  if (!path.length) return;
+  guided = {
+    path,
+    target
+  };
+  ui();
+}
+
+function waypoint(p) {
+  if (!guided) return null;
+  if (guided.target !== objective()) {
+    guided = null;
+    return null
+  }
+  const path = guided.path;
+  while (path.length && distance(p, path[0]) < .05) path.shift();
+  if (!path.length) {
+    guided = null;
+    return null
+  }
+  return path[0];
+}
+
+function cancelInput() {
+  guided = null;
+  holdPack = null;
+  keys.clear();
+  jx = jz = 0;
+  jptr = lptr = null;
+  $('knob').style.transform = 'translate(-50%,-50%)';
+}
+
+function autoPick(dt) {
+  const pos = player.root.position;
+  const sku = advancePicker(S, pos, dt, !resting && !seated && !action && $('modal').hidden);
+  pickPose = Math.max(0, pickPose - dt);
+  if (!inWarehouse(pos)) pickPose = 0;
+  if (!sku) return;
+  guided = null;
+  lastSku = sku;
+  pickPose = .28;
+  const complete = !missing(S.order).length;
+  if (complete) {
+    toast('已拣齐 ' + sum(S.order.picked) + ' 件，直接去打包台');
+    tone(880, .14);
+  } else tone(366 + sum(S.order.picked) * 21, .045);
+  save();
+  uiTick = 1;
+}
+
+let jx = 0,
+  jz = 0,
+  jptr = null,
+  lptr = null,
+  lx = 0,
+  ly = 0,
+  yaw = 0,
+  pitch = .148,
+  viewYaw = 0,
+  viewPitch = .148,
+  camDist = 3.18;
+const canvas = renderer.domElement,
+  keys = new Set(),
+  camTarget = new T.Vector3(),
+  camOffset = new T.Vector3();
+
+function joy(e) {
+  let b = $('stick').getBoundingClientRect(),
+    r = b.width * .32,
+    x = (e.clientX - b.left - b.width / 2) / r,
+    z = (e.clientY - b.top - b.height / 2) / r,
+    n = Math.hypot(x, z);
+  if (n > 1) {
+    x /= n;
+    z /= n
+  }
+  jx = x;
+  jz = z;
+  $('knob').style.transform = 'translate(calc(-50% + ' + x * r + 'px),calc(-50% + ' + z * r + 'px))'
+}
+$('stick').onpointerdown = e => {
+  if (jptr !== null) return;
+  guided = null;
+  jptr = e.pointerId;
+  $('stick').setPointerCapture(jptr);
+  joy(e)
+};
+$('stick').onpointermove = e => {
+  if (e.pointerId === jptr) joy(e)
+};
+for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) $('stick').addEventListener(k, e => {
+  if (e.pointerId === jptr) {
+    jptr = null;
+    jx = jz = 0;
+    $('knob').style.transform = 'translate(-50%,-50%)'
+  }
+});
+canvas.onpointerdown = e => {
+  if (lptr !== null) return;
+  lptr = e.pointerId;
+  guided = null;
+  lx = e.clientX;
+  ly = e.clientY;
+  canvas.setPointerCapture(lptr);
+  e.preventDefault()
+};
+canvas.onpointermove = e => {
+  if (e.pointerId !== lptr) return;
+  yaw -= (e.clientX - lx) * .007;
+  pitch = clamp(pitch + (e.clientY - ly) * .004, -.13, .52);
+  lx = e.clientX;
+  ly = e.clientY;
+  e.preventDefault()
+};
+for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(k, e => {
+  if (e.pointerId === lptr) lptr = null
+});
+addEventListener('keydown', e => {
+  if (!$('modal').hidden) {
+    if (e.code === 'Escape') $('modal').hidden = true;
+    return
+  }
+  keys.add(e.code);
+  if (!e.repeat && e.code === 'Space') {
+    e.preventDefault();
+    moveAction('jump', .68)
+  }
+  if (!e.repeat && e.code === 'KeyE') {
+    if (seated) pack();
+    else use()
+  }
+  if (!e.repeat && e.code === 'KeyF') sit();
+  if (!e.repeat && e.code === 'KeyG') guide();
+});
+addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('blur', () => {
+  cancelInput();
+  save()
+});
+addEventListener('pagehide', save);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    cancelInput();
+    save()
+  }
+});
+for (const [id, fn] of [
+    ['management', () => openModal('overview')],
+    ['achievements', () => openModal('ach')],
+    ['map', () => openModal('map')],
+    ['settings', () => openModal('settings')],
+    ['view', () => {
+      yaw = nearestAngle(viewYaw, player.root.rotation.y + Math.PI);
+      pitch = .148
+    }],
+    ['run', () => {
+      running = !running;
+      $('run').classList.toggle('active', running)
+    }],
+    ['jump', () => moveAction('jump', .68)],
+    ['roll', () => moveAction('roll', .7)],
+    ['massage', massage],
+    ['rest', rest],
+    ['food', food],
+    ['guide', guide],
+    ['interact', () => seated ? sit() : use()]
+  ]) $(id).addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if ($(id).disabled) return;
+  fn();
+  ui()
+});
+$('pack').onpointerdown = e => {
+  e.preventDefault();
+  if (!seated || holdPack !== null) return;
+  $('pack').setPointerCapture(e.pointerId);
+  holdPack = e.pointerId;
+  pack();
+  ui();
+};
+for (const key of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  $('pack').addEventListener(key, e => {
+    if (holdPack === e.pointerId) holdPack = null
+  });
+
+let lastRows = '',
+  navPoint = null,
+  navPath = [],
+  navTarget = null,
+  navOrigin = {
+    x: 100,
+    z: 100
+  };
+
+function ui() {
+  updateFinishedBags();
+  const o = S.order,
+    r = RANKS[S.rank],
+    next = RANKS[S.rank + 1];
+  const left = missing(o),
+    held = sum(o.ready),
+    picked = sum(o.picked),
+    packed = sum(o.packed),
+    total = sum(o.need);
+  const pos = player.root.position,
+    here = inWarehouse(pos),
+    short = left.length && !left.some(k => S.inventory[k] > 0);
+  $('cash').textContent = money(S.cash);
+  $('rank').textContent = r[1];
+  $('rankbar').style.width = (next ? clamp((S.manual - r[0]) / (next[0] - r[0]) * 100, 0, 100) : 100) + '%';
+  $('next').textContent = next ? S.manual + ' / ' + next[0] : 'MAX';
+  $('energy').style.width = S.energy + '%';
+  $('energy').style.background = S.energy < 16 ? '#ff8f77' : '#71dfb1';
+  $('summary').textContent = Math.round(S.energy) + '%';
+  $('day').textContent = '第 ' + S.day + ' 天';
+  const bagging = !left.length || seated;
+  $('orderhead').textContent = (bagging ? '打包单' : '拣货单') + '  #' + String(S.orders + 1).padStart(2, '0');
+  $('count').textContent = (bagging ? packed : picked) + ' / ' + total;
+  const rows = Object.keys(o.need).map(k => {
+    const count = bagging ? o.packed[k] : o.picked[k],
+      done = count === o.need[k];
+    const active = pickPose > 0 && lastSku === k;
+    const sold = !done && !bagging && S.inventory[k] <= 0;
+    return '<div class="orderrow ' + (done ? 'done' : active ? 'now' : sold ? 'out' : '') + '"><i></i><b>' + k +
+      '</b><span>' + (sold ? '缺货' : count + '/' + o.need[k]) + '</span></div>'
+  }).join('');
+  if (rows !== lastRows) {
+    $('order').innerHTML = rows;
+    lastRows = rows
+  }
+  $('progress').style.width = 100 * (bagging ? packed : picked) / total + '%';
+  nearest = proximity();
+  let hint = '进入仓库，自动拣货',
+    sub = '待拣 ' + (total - picked) + ' 件',
+    button = '互动';
+  if (picked && left.length) sub = '已拣 ' + picked + ' 件  ·  还差 ' + (total - picked) + ' 件';
+  if (here && left.length && !short) {
+    hint = '自动拣货中  ·  ' + (lastSku || left[0]);
+    sub = '原地等待即可  ' + picked + ' / ' + total;
+  }
+  if (!left.length) {
+    hint = '前往工作区打包台';
+    sub = '已拣齐  ·  待打包 ' + held + ' 件'
+  }
+  if (short) {
+    hint = left.join('、') + ' 缺货';
+    sub = held ? '可先打包 ' + held + ' 件，或在经营里补货' : '经营 → 库存 → 补货'
+  }
+  if (nearest?.type === 'pack') {
+    hint = held ? '坐下打包  ·  ' + held + ' 件' : '打包台  ·  先去仓库拣货';
+    sub = held ? '坐下后点按或长按打包' : sub;
+    button = '坐下';
+  } else if (nearest) {
+    button = ({
+      hire: '招聘',
+      office: '经营',
+      lounge: '休息',
+      food: '补能',
+      upgrade: '设备',
+      shipping: '发货',
+      vehicle: '驾驶'
+    })[nearest.type] || '互动'
+  }
+  if (riding) button = '下车';
+  if (seated) {
+    button = '起身';
+    hint = held ? '长按连续打包  ·  每件 $1' : '起身去仓库拣货';
+    sub = held ? '待打包 ' + held + ' 件  ·  本单已打包 ' + packed + ' 件' : '下一单共 ' + total + ' 件'
+  }
+  if (resting) {
+    hint = '休息中  ·  体力恢复';
+    sub = '再按休息键起身'
+  }
+  if (action === 'massage') {
+    hint = '按摩中  ·  恢复体力'
+  }
+  if (S.bankrupt) {
+    hint = '工厂已暂停';
+    sub = '进入经营中心处理'
+  }
+  const target = objective();
+  navPoint = null;
+  if (target) {
+    if (target !== navTarget || distance(navOrigin, pos) > .41) {
+      navPath = route(pos.x, pos.z, target.x, target.z);
+      navOrigin = {
+        x: pos.x,
+        z: pos.z
+      };
+      navTarget = target;
+    }
+    navPoint = navPath.find(p => distance(p, pos) > .75) || target;
+    sub += '  ·  ' + Math.max(1, Math.round(navPath.length * cell)) + ' m';
+  }
+  $('compass').hidden = !navPoint;
+  $('guide').hidden = !target;
+  $('guide').textContent = guided ? '停止' : '带路';
+  $('hint').textContent = hint;
+  $('held').textContent = sub;
+  $('interact').hidden = !seated && !nearest && !riding;
+  $('interact').disabled = !!action || resting || S.bankrupt;
+  $('interact').textContent = button;
+  $('pack').hidden = !seated;
+  $('pack').disabled = !held || resting || S.bankrupt;
+  $('rest').classList.toggle('active', resting);
+  $('massage').classList.toggle('active', action === 'massage');
+  $('event').textContent = S.event === '正常运营' ? '' : S.event;
+}
+
+function camAllowed(origin, off) {
+  let max = off.length(),
+    dir = off.clone().normalize();
+  for (let d = .28; d < max; d += .12) {
+    let x = origin.x + dir.x * d,
+      y = origin.y + dir.y * d,
+      z = origin.z + dir.z * d;
+    if (y > 3.12 || x < -8.85 || x > 8.85 || z < -10.85 || z > 14.85 || obs.some(o => y < o.h + .07 && Math.abs(x - o.x)
+        < o.w / 2 + .09 && Math.abs(z - o.z) < o.d / 2 + .09)) return Math.max(.18, d - .15)
+  }
+  return max
+}
+// Keep the player's input independent of the short reach animation.
+function move(dt) {
+  const p = player.root.position;
+  let x = jx + (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+  let z = jz + (keys.has('KeyS') ? 1 : 0) - (keys.has('KeyW') ? 1 : 0);
+  let n = Math.hypot(x, z);
+  if (n > .07) guided = null;
+  if (n > 1) {
+    x /= n;
+    z /= n;
+    n = 1
+  }
+  const next = waypoint(p);
+  let dx = x * Math.cos(viewYaw) + z * Math.sin(viewYaw);
+  let dz = -x * Math.sin(viewYaw) + z * Math.cos(viewYaw);
+  let limit = Infinity;
+  if (next) {
+    limit = distance(next, p);
+    dx = (next.x - p.x) / limit;
+    dz = (next.z - p.z) / limit;
+    n = 1;
+    const look = guided.path[Math.min(4, guided.path.length - 1)];
+    yaw = nearestAngle(viewYaw, Math.atan2(p.x - look.x, p.z - look.z));
+    pitch = .162;
+  }
+  if (n <= .07 || S.bankrupt || seated || resting || action === 'massage' || action === 'roll') return false;
+  const speed = (riding ? 5 : running ? 4.2 : 2.6) * (S.energy < 15 ? .58 : 1);
+  const step = Math.min(speed * dt, limit);
+  const oldX = p.x,
+    oldZ = p.z;
+  if (free(p.x + dx * step, p.z)) p.x += dx * step;
+  if (free(p.x, p.z + dz * step)) p.z += dz * step;
+  const angle = nearestAngle(player.root.rotation.y, Math.atan2(dx, dz));
+  player.root.rotation.y += (angle - player.root.rotation.y) * (1 - Math.exp(-dt * 17));
+  if (oldX === p.x && oldZ === p.z) {
+    guided = null;
+    return false
+  }
+  S.energy = Math.max(0, S.energy - dt * (running ? 1.2 : .3));
+  return true;
+}
+
+function update(dt) {
+  tick(dt);
+  viewYaw += (yaw - viewYaw) * (1 - Math.exp(-dt * (guided ? 7 : 21)));
+  viewPitch += (pitch - viewPitch) * (1 - Math.exp(-dt * 20));
+  const moving = move(dt);
+  autoPick(dt);
+  if (holdPack !== null && seated && !action) pack();
+  let mode = moving ? 'walk' : pickPose ? 'pick' : 'idle';
+  if (seated) mode = action === 'pack' ? 'pack' : 'sit';
+  if (resting) {
+    mode = 'sit';
+    S.energy = Math.min(100, S.energy + dt * 12)
+  }
+  if (action === 'massage') {
+    mode = 'massage';
+    S.energy = Math.min(100, S.energy + dt * 30)
+  }
+  player.carry.visible = !seated && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
+  pose(player, mode, dt);
+  const progress = action === 'pack' ? 1 - actionTime / (S.equip.bench ? .28 : .45) : 0;
+  world.wrapParcel(progress);
+  if (action === 'jump') player.g.position.y = Math.sin(Math.PI * actionTime / .68) * .65;
+  if (action === 'roll') {
+    const theta = (1 - actionTime / .7) * Math.PI * 2;
+    player.g.rotation.x = theta;
+    player.g.position.y = .88 * (1 - Math.cos(theta)) + .24 * Math.sin(theta / 2);
+    player.g.position.z = -.87 * Math.sin(theta);
+    let p = player.root.position,
+      dx = Math.sin(player.root.rotation.y) * 3.7 * dt,
+      dz = Math.cos(player.root.rotation.y) * 3.7 * dt;
+    if (free(p.x + dx, p.z)) p.x += dx;
+    if (free(p.x, p.z + dz)) p.z += dz;
+  } else player.g.position.z = 0;
+  if (actionTime > 0) {
+    actionTime -= dt;
+    if (actionTime <= 0) {
+      action = '';
+      uiTick = 1
+    }
+  }
+  if (riding) {
+    const v = upgradesVisual[S.equip.car ? 'car' : 'fork'];
+    if (v) {
+      v.position.copy(player.root.position);
+      v.rotation.y = player.root.rotation.y + Math.PI;
+      player.g.position.y = .32
+    }
+  }
+  for (const a of dynamic)
+    if (a.root.visible) pose(a, 'type', dt);
+  for (const g of fans) g.rotation.y += dt * 3;
+  uiTick += dt;
+  saveTick += dt;
+  if (uiTick > .105) {
+    uiTick = 0;
+    ui()
+  }
+  if (saveTick > 8) {
+    saveTick = 0;
+    save()
+  }
+}
+
+function frame(dt, now) {
+  const p = player.root.position;
+  let lift = seated || resting ? .94 : 1.17;
+  camTarget.set(p.x, lift, p.z);
+  camOffset.set(Math.sin(viewYaw) * Math.cos(viewPitch), Math.sin(viewPitch), Math.cos(viewYaw) * Math.cos(viewPitch))
+    .multiplyScalar(innerWidth < innerHeight ? 3.85 : seated ? 2.38 : 3.18);
+  let d = camAllowed(camTarget, camOffset);
+  camDist = d < camDist ? d : camDist + (d - camDist) * (1 - Math.exp(-dt * 10));
+  player.root.visible = camDist > .96;
+  if (!player.root.visible) camTarget.y = seated ? 1.23 : 1.54;
+  camera.position.copy(camTarget).add(camOffset.normalize().multiplyScalar(camDist));
+  camera.lookAt(camTarget);
+  if (navPoint) {
+    const angle = Math.atan2(navPoint.x - p.x, p.z - navPoint.z) + viewYaw;
+    $('needle').style.transform = 'rotate(' + angle + 'rad)';
+  }
+  for (let a of dynamic) {
+    const w = a.root.position;
+    a.root.visible = distance(camera.position, w) < 12.6 && !(camera.position.z < -.15 && w.z < 0 && camera.position.x
+      > -1);
+  }
+  draw(camera, now, S.quality);
+}
+let last = performance.now();
+
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.max(0, Math.min((now - last) / 1000, .10));
+  last = now;
+  if (document.hidden || !$('modal').hidden) return;
+  update(dt);
+  frame(dt, now);
+}
+addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = innerWidth > innerHeight ? 59 : 70;
+  camera.updateProjectionMatrix();
+  frame(0, performance.now());
+});
+ui();
+frame(0, performance.now());
+$('loading').hidden = true;
+if (offline > 0) toast('离线收益 +' + money(offline) + '（最多4小时）', true);
+save();
+requestAnimationFrame(loop);
