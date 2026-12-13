@@ -1,4 +1,4 @@
-import {makeEvent,eventData,outcome,staffProfile,outfitName,GAITS,injuryRisk} from './stafflife.js?v=1.5.0';
+import {makeEvent,eventData,outcome,staffProfile,outfitName,GAITS,injuryRisk,ARGUMENTS,dirtyAfterPack,conflictChance,hitPoints} from './stafflife.js?v=1.5.1';
 import {createTour} from './tour.js?v=1.4.1';
 import {batchSeconds, startBatch, completeBatches, queueShortage, shortage, countdown, nextFinish} from './production.js?v=1.4.2';
 import {insideFactory as oldInside} from './plan.js?v=1.4.0';
@@ -6,10 +6,10 @@ const insideFactory=(x,z)=>oldInside(x,z)&&(x<=9||(x<13.85&&z>-1.65&&z<12.95));
 import * as T from './vendor/three.module.min.js';
 import {
   makeFactory
-} from './factory.js?v=1.5.0';
+} from './factory.js?v=1.5.1';
 import {
   people
-} from './people.js?v=1.5.0';
+} from './people.js?v=1.5.1';
 import {
   bay,
   newOrder,
@@ -100,7 +100,7 @@ function fresh() {
     gross: 0,
     expense: 0,
     orders: 0,
-    energy: 100,
+    energy: 100, hygiene:100, hp:100, downed:false, fights:0, washes:0, playerCare:0,
     jumps: 0,
     rolls: 0,
     massages: 0,
@@ -353,7 +353,7 @@ const world = makeFactory(T, renderer, scene, SKUS);
 const {
   obs,
   targets,
-  packTarget, staffPickSpots, staffPackSpots, beds,
+  packTarget, staffPickSpots, staffPackSpots, beds, showers,
   draw,
   crew,
   fans,
@@ -369,7 +369,7 @@ const {
 
 const staffActors = new Map();
 const {
-  pose,
+  pose, hygieneEffects,
   avatar
 } = people(T, scene, world);
 const player = avatar();
@@ -510,7 +510,7 @@ function staffSpawn(e) {
     timer: 0,
     sku: null,
     goal: null,
-    reserved: false, patrolClock:0, packSpot:null, injuryClock:0
+    reserved: false, patrolClock:0, packSpot:null, injuryClock:0, shower:null, hp:100, speech:'',speechUntil:0, conflictUntil:0
   });
   return staffActors.get(e.id)
 }
@@ -564,9 +564,40 @@ function reportHealth(e,n,injury){
 }
 function healthBed(e,n){const occupied=new Set([...staffActors.values()].filter(v=>v!==n&&['toClinic','bed'].includes(v.stage)).map(v=>v.bed));let i=beds.findIndex((_,i)=>!occupied.has(i));if(i<0){n.stage='waitingCare';n.timer=3;return}n.bed=i;if(!setGoal(n,beds[i].approach,'toClinic')){n.stage='waitingCare';n.timer=3}}
 function workAvailable(e){return e.health==='正常'}
+const clinicTarget=targets.find(t=>t.type==='clinic');
+let playerShower=null, fightClock=0, lastFight=-90, careLeft=0;
+function speak(n,text,seconds=4){n.speech=text;n.speechUntil=S.play+seconds}
+function freeShower(){return showers.find(t=>t!==playerShower&&![...staffActors.values()].some(n=>n.shower===t&&['toShower','shower'].includes(n.stage)))}
+function startShower(t){if(S.downed||!canAct()||riding)return;if(!t||[...staffActors.values()].some(n=>n.shower===t&&['toShower','shower'].includes(n.stage))){toast('该淋浴间正在使用，请换一间');return}stopAutomatic();guided=null;playerShower=t;action='shower';actionTime=5;toast('淋浴清洁中 · 5 秒');}
+function playerKnockdown(){if(S.downed)return;S.hp=0;S.downed=true;S.playerCare=0;careLeft=0;action='';actionTime=0;playerShower=null;resting=recovering=riding=false;stopAutomatic();guided=null;holdPack=null;toast('你被击倒了！可爬行或点一键救治',true);save()}
+function playerClinic(){if(!S.downed){if(!S.bankrupt)openModal('health');return}stopAutomatic();guided=null;action='';if(!clinicTarget)return;const p=nodes[nearestNode(clinicTarget.x,clinicTarget.z)];if(!p)return;player.root.position.set(p.x,0,p.z);careLeft=8;S.playerCare=8;toast('已送医 · 8 秒恢复，医疗费 $10');cost(1000);save()}
+function punch(){if(!canAct()||riding||S.downed||!$('modal').hidden)return;stopAutomatic();guided=null;const p=player.root.position;
+ const closest=[...staffActors.entries()].filter(([id,n])=>S.staff.some(e=>e.id===id&&workAvailable(e))&&n.stage!=='shower'&&Math.hypot(n.a.root.position.x-p.x,n.a.root.position.z-p.z)<1.45).sort((a,b)=>Math.hypot(a[1].a.root.position.x-p.x,a[1].a.root.position.z-p.z)-Math.hypot(b[1].a.root.position.x-p.x,b[1].a.root.position.z-p.z))[0];
+ action='punch';actionTime=.52;S.energy=Math.max(0,S.energy-2);
+ if(!closest)return;const [id,n]=closest,e=S.staff.find(v=>v.id===id);const q=n.a.root.position;
+ player.root.rotation.y=Math.atan2(q.x-p.x,q.z-p.z);n.a.root.rotation.y=Math.atan2(p.x-q.x,p.z-q.z);releaseStaff(n);n.hp=hitPoints(n.hp??100,25);e.mood=Math.max(0,e.mood-12);S.fights++;
+ if(n.hp<=0){n.hp=100;reportHealth(e,n,['冲突受伤 · 击倒',45,1800]);speak(n,'我需要去医务室！')}
+ else{n.stage='fight';n.timer=1.1;speak(n,'你看什么看？别动手！');S.hp=hitPoints(S.hp,10+Math.floor(Math.random()*13));if(S.hp===0)playerKnockdown();else toast('冲突！员工停工反击，生命 '+S.hp+'%');save()}
+}
+function workplaceConflict(dt){
+ fightClock+=dt;if(fightClock<8||S.play-lastFight<24)return;fightClock=0;
+ const crewNow=[...staffActors.entries()].filter(([id,n])=>S.staff.some(e=>e.id===id&&workAvailable(e))&&['pack','toPack','pick','toZone','patrol'].includes(n.stage));
+ for(let i=0;i<crewNow.length;i++)for(let j=i+1;j<crewNow.length;j++){const [id,a]=crewNow[i],[id2,b]=crewNow[j];const pa=a.a.root.position,pb=b.a.root.position;if(Math.hypot(pa.x-pb.x,pa.z-pb.z)>2.1)continue;
+ const e=S.staff.find(v=>v.id===id),g=S.staff.find(v=>v.id===id2);if(Math.random()>=conflictChance(e,g,S.safety))continue;
+ lastFight=S.play;const lines=ARGUMENTS[Math.floor(Math.random()*ARGUMENTS.length)];releaseStaff(a);releaseStaff(b);
+ a.a.root.rotation.y=Math.atan2(pb.x-pa.x,pb.z-pa.z);b.a.root.rotation.y=Math.atan2(pa.x-pb.x,pa.z-pb.z);
+ for(const [n,line] of [[a,lines[0]],[b,lines[1]]]){n.stage='argue';n.timer=3.5;n.conflictUntil=S.play+5;speak(n,line,4.5)}
+ a.opponent=id2;b.opponent=id;toast(e.name+' 和 '+g.name+' 发生争吵');return
+ }
+}
+function resolveArgument(e,n){const other=staffActors.get(n.opponent),g=S.staff.find(v=>v.id===n.opponent);n.stage='idle';if(!other||!g||other.stage!=='argue')return;
+ if(Math.random()<Math.min(.65,.18+(100-e.mood+100-g.mood)/400)){n.stage=other.stage='fight';n.timer=other.timer=1.8;S.fights++;speak(n,'不服打一下？');speak(other,'别冲动！');n.hp=hitPoints(n.hp??100,30+Math.floor(Math.random()*25));other.hp=hitPoints(other.hp??100,30+Math.floor(Math.random()*25));if(n.hp<=0||Math.random()<.20){n.hp=100;reportHealth(e,n,['冲突受伤 · 击倒',45,1800])}if(other.hp<=0||Math.random()<.20){other.hp=100;reportHealth(g,other,['冲突受伤 · 击倒',45,1800])}}
+ else {other.stage='idle';e.mood=Math.max(0,e.mood-5);g.mood=Math.max(0,g.mood-5);speak(n,'算了，先干活。');speak(other,'各忙各的。')}
+ save()
+}
 function updateStaff(dt){
  for(const e of [...S.staff.slice(0,12)]){
-  const n=staffActors.get(e.id)||staffSpawn(e),a=n.a;let mode='idle';
+  const n=staffActors.get(e.id)||staffSpawn(e),a=n.a;let mode='idle';hygieneEffects(a,e.hygiene,S.play*1000);
   if(e.health==='过劳猝死'){if(n.stage!=='fallen'){n.stage='fallen';n.timer=2}n.timer-=dt;pose(a,'fallen',dt);if(n.timer<=0){scene.remove(a.root);staffActors.delete(e.id);S.staff=S.staff.filter(v=>v.id!==e.id);save()}continue}
   if(e.health!=='正常'){
    if(!['fallen','toClinic','bed','waitingCare'].includes(n.stage)){releaseStaff(n);n.stage='fallen';n.timer=1}
@@ -576,8 +607,13 @@ function updateStaff(dt){
   }
   if(n.stage==='toClinic'&&!n.path.length){const bed=beds[n.bed];a.root.position.set(bed.x,.08,bed.z);a.root.rotation.y=bed.angle;n.stage='bed';pose(a,'bed',dt);continue}
   if(S.bankrupt||(S.broken&&e.health==='正常')){pose(a,'idle',dt);continue}
+  if(n.stage==='argue'){n.timer-=dt;pose(a,'argue',dt);if(n.timer<=0)resolveArgument(e,n);continue}
+  if(n.stage==='fight'){n.timer-=dt;pose(a,'punch',dt);if(n.timer<=0){n.stage='idle';e.mood=Math.max(0,e.mood-6)}continue}
+  if(n.stage==='shower'){n.timer-=dt;a.root.visible=false;if(n.timer<=0){a.root.visible=true;e.hygiene=100;e.mood=Math.min(100,e.mood+18);n.shower=null;n.stage='idle';save()}continue}
+  if(n.stage==='toShower'&&!n.path.length){n.stage='shower';n.timer=5;continue}
   if(n.stage==='idle'){
-   if(e.energy<20||e.mood<20){n.timer=4;n.stage='rest'}
+   if(e.hygiene<23&&freeShower()){const t=freeShower();if(setGoal(n,t,'toShower'))n.shower=t}
+   else if(e.energy<20||e.mood<20){n.timer=4;n.stage='rest'}
    else if(unreserved()>0&&S.demand>=1){
     const valid=SKUS.filter(k=>surplus(S,k)>0),idx=(e.id+e.packed)%valid.length;n.sku=valid[idx];
     const rack=staffPickSpots.find(t=>t.sku===n.sku),goals=[rack,{x:bay.x+((e.id%3)-1)*.61,z:bay.z-.48*(Math.floor(e.id/3)%4)}].filter(Boolean);
@@ -586,19 +622,19 @@ function updateStaff(dt){
   }else if(n.path.length){
    const t=n.path[0],dx=t.x-a.root.position.x,dz=t.z-a.root.position.z,d=Math.hypot(dx,dz);
    if(d<.08)n.path.shift();else{
-    const speed=(1.8+e.skill*.17)*(e.role==='拣货优先'?1.2:1)*(S.equip.ai?1.2:1)*(e.health!=='正常'?.65:[1,1.12,.94,.73,1.14,.96,.83,.75,.9,.83][e.gait]);
+    const speed=(1.8+e.skill*.17)*(e.role==='拣货优先'?1.2:1)*(S.equip.ai?1.2:1)*(e.health!=='正常'?.32:[1,1.12,.94,.73,1.14,.96,.83,.75,.9,.83][e.gait]);
     const step=Math.min(d,speed*dt);a.root.position.x+=dx/d*step;a.root.position.z+=dz/d*step;
     const face=Math.atan2(dx,dz),delta=face-a.root.rotation.y;a.root.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*13);
-    mode='walk';if(e.health==='正常'&&n.reserved)e.energy=Math.max(0,e.energy-dt*.16)
+    mode=e.health==='冲突受伤 · 击倒'?'crawl':'walk';if(e.health==='正常'&&n.reserved)e.energy=Math.max(0,e.energy-dt*.16)
    }
   }else if(n.stage==='patrol')n.stage='idle';
   else if(n.stage==='toZone'){n.stage='pick';n.timer=.9;mode='pick'}
   else if(n.stage==='pick'){mode='pick';n.timer-=dt;if(n.timer<=0){a.carry.visible=true;const preferred=(e.id+e.packed)%staffPackSpots.length;for(let j=0;j<staffPackSpots.length;j++){const spot=staffPackSpots[(preferred+j)%staffPackSpots.length];const occupied=[...staffActors.values()].some(v=>v!==n&&v.packSpot===spot&&['toPack','pack'].includes(v.stage));if(!occupied||j===staffPackSpots.length-1){n.packSpot=spot;setGoal(n,spot,'toPack');break}}}}
   else if(n.stage==='toPack'){n.stage='pack';a.carry.visible=false;n.timer=(2/(1+e.skill*.12))/(S.equip.bench?1.35:1)/(e.role==='打包优先'?1.25:1);a.root.rotation.y=n.packSpot?.angle??Math.PI/2}
-  else if(n.stage==='pack'){mode='pack';n.timer-=dt;if(n.timer<=0){if(n.reserved){credit(100);cost(e.elder?22:18);S.auto++;e.packed++;e.energy=Math.max(0,e.energy-3);e.mood=Math.max(0,e.mood-.35);e.workload++;if(action==='massage')S.relax++;n.reserved=false}a.carry.visible=false;n.stage='idle';n.sku=null;n.packSpot=null;const injury=(!S.safety||Math.random()<.25)?injuryRisk(e):null;if(injury)reportHealth(e,n,injury)}}
+  else if(n.stage==='pack'){mode='pack';n.timer-=dt;if(n.timer<=0){if(n.reserved){credit(100);cost(e.elder?22:18);S.auto++;e.packed++;e.hygiene=dirtyAfterPack(e.hygiene);e.energy=Math.max(0,e.energy-3);e.mood=Math.max(0,e.mood-.35);e.workload++;if(action==='massage')S.relax++;n.reserved=false}a.carry.visible=false;n.stage='idle';n.sku=null;n.packSpot=null;const injury=(!S.safety||Math.random()<.25)?injuryRisk(e):null;if(injury)reportHealth(e,n,injury)}}
   else if(n.stage==='rest'){mode='sit';n.timer-=dt;e.energy=Math.min(100,e.energy+dt*20);e.mood=Math.min(100,e.mood+dt*10);e.workload=Math.max(0,e.workload-dt*2);if(n.timer<=0)n.stage='idle'}
   if(e.health==='正常'&&n.reserved&&mode==='walk'){n.injuryClock+=dt;if(n.injuryClock>25){n.injuryClock=0;const injury=(!S.safety||Math.random()<.25)?injuryRisk(e):null;if(injury)reportHealth(e,n,injury)}}
-  pose(a,n.stage==='fallen'?'fallen':mode,dt)
+  if(n.stage!=='shower')a.root.visible=true;pose(a,n.stage==='fallen'?'fallen':mode,dt)
  }
 }
 
@@ -619,7 +655,7 @@ function proximity() {
 }
 
 function canAct() {
-  return !S.bankrupt && !action && !resting && !recovering
+  return !S.bankrupt && !S.downed && !action && !resting && !recovering
 }
 
 function use() {
@@ -644,6 +680,7 @@ function use() {
   else if (t.type === 'food') food();
   else if (t.type === 'lounge') rest();
   else if(t.type==='clinic')openModal('health');
+  else if(t.type==='shower')startShower(t);
   else if (t.type === 'vehicle') {
     if (!S.equip.fork && !S.equip.car) {
       openModal('equipment');
@@ -691,7 +728,7 @@ function pack() {
     packingView = true;
   }
   credit(100);
-  S.manual++;
+  S.manual++;S.hygiene=dirtyAfterPack(S.hygiene);
   S.energy = clamp(S.energy - 1.4, 0, 100);
   action = 'pack';
   actionTime = packDuration = packTime(S);
@@ -884,7 +921,7 @@ function chooseEvent(i){if(!S.pendingEvent)return;const r=outcome(S.pendingEvent
 function tick(dt) {
   if (S.bankrupt) return;
   S.play += dt;
-  updateStaff(dt);
+  updateStaff(dt);workplaceConflict(dt);
   demandTick += dt;
   eventTick += dt;
   machineTick += dt;
@@ -1029,11 +1066,11 @@ function renderModal() {
   } else if(t==='events'){
     const e=eventData(S.pendingEvent);if(e){b=card(e[0],e[1]+' · 本事件处理后结算一次');for(let i=0;i<e[2].length;i++){const a=e[2][i];b+=card(a[0],'成功概率 '+Math.round(a[1]*100)+'% ｜成功 '+(a[2]>=0?'+':'-')+money(Math.abs(a[2]))+' ｜失败 '+(a[3]>=0?'+':'-')+money(Math.abs(a[3])),btn('选择','event:'+i))}}else b='<p>目前没有待处理事件，下一次经营事件会自动弹出。</p>';for(const r of S.eventLog)b+=card('第 '+r.day+' 天 · '+r.name+' / '+r.choice,(r.ok?'成功':'失败')+' ｜'+(r.delta>=0?'+':'-')+money(Math.abs(r.delta))+' ｜'+r.reason);
   } else if(t==='health'){
-    b=card('劳动保护','医务室有3个床位；购买劳动保护可降低事故概率。事故及过劳会产生医疗和善后成本。',btn(S.safety?'已安装':'安装 $50','safety',S.safety||S.cash<5000));b+=card('在岗 / 伤病 / 累计死亡',S.staff.filter(workAvailable).length+' / '+S.staff.filter(e=>!workAvailable(e)).length+' / '+S.deaths);for(const e of S.staff.filter(e=>!workAvailable(e)))b+=card(e.name,e.health+' · '+Math.max(0,Math.ceil(e.recoverAt-S.play))+' 秒');for(const r of S.healthLog)b+=card('第 '+r.day+' 天 · '+r.name,r.condition+' ｜支出 '+money(r.fee));
+    b=card('个人状态','生命 '+Math.round(S.hp)+'% ｜清洁 '+Math.round(S.hygiene)+'% ｜冲突 '+S.fights+' 次',btn('前往淋浴','showerRoute'))+card('劳动保护','医务室有3个床位；购买劳动保护可降低事故概率。事故及过劳会产生医疗和善后成本。',btn(S.safety?'已安装':'安装 $50','safety',S.safety||S.cash<5000));b+=card('在岗 / 伤病 / 累计死亡',S.staff.filter(workAvailable).length+' / '+S.staff.filter(e=>!workAvailable(e)).length+' / '+S.deaths);for(const e of S.staff.filter(e=>!workAvailable(e)))b+=card(e.name,e.health+' · '+Math.max(0,Math.ceil(e.recoverAt-S.play))+' 秒');for(const r of S.healthLog)b+=card('第 '+r.day+' 天 · '+r.name,r.condition+' ｜支出 '+money(r.fee));
   } else if (t === 'staff') {
     if (!S.staff.length) b = '<p>还没有员工。攒够 $30 后前往雇佣台。</p>';
     for (const e of S.staff) {
-      b += card(e.name + ' · ' + e.role, outfitName(e)+' ｜'+GAITS[e.gait]+' ｜'+e.health+' ｜熟练度 ' + e.skill + ' ｜体力 ' + Math.round(e.energy) + ' ｜心情 ' + Math.round(e
+      b += card(e.name + ' · ' + e.role, outfitName(e)+' ｜'+GAITS[e.gait]+' ｜'+e.health+' ｜清洁 '+Math.round(e.hygiene)+'% ｜熟练度 ' + e.skill + ' ｜体力 ' + Math.round(e.energy) + ' ｜心情 ' + Math.round(e
           .mood) + ' ｜忠诚 ' + Math.round(e.loyalty) + ' ｜打包 ' + e.packed, btn('培训 $5', 'train:' + e.id, S.cash < 500) +
         btn('红包 $2', 'gift:' + e.id, S.cash < 200) + btn('调岗', 'role:' + e.id, false, 'alt') + btn('辞退', 'fire:' + e
           .id, false, 'danger'))
@@ -1087,7 +1124,8 @@ $('body').onclick = e => {
   let cmd = e.target.dataset.cmd;
   if (!cmd) return;
   let [c, id] = cmd.split(':');
-  if(c==='event')chooseEvent(+id);
+  if(c==='showerRoute'){const t=freeShower();if(t){$('modal').hidden=true;cancelInput();resting=riding=false;if(distance(player.root.position,t)<1.2)startShower(t);else startRoute(t)}}
+  else if(c==='event')chooseEvent(+id);
   else if(c==='safety'&&!S.safety&&S.cash>=5000){cost(5000);S.safety=true;save();renderModal()}
   else if (c === 'claim') receive(id);
   else if (c === 'route') travelTo(id);
@@ -1140,7 +1178,7 @@ $('body').onclick = e => {
     S.pendingEvent=null;S.event = '正常运营';
     S.eventUntil = 0;
     S.eventFactor = 1;
-    S.cash = 0;
+    S.cash = 0;S.hp=100;S.downed=false;S.playerCare=0;S.hygiene=100;careLeft=0;
     S.loan = 0;
     for (const e of [...S.staff]) fire(e.id);
     for (const k in upgradesVisual) {
@@ -1237,7 +1275,7 @@ function travelTo(id) {
 
 function objective() {
   if (S.bankrupt || resting || recovering || riding || action === 'massage') return null;
-  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade') return guided.target;
+  if (guided?.target.type === 'hire' || guided?.target.type === 'upgrade'||guided?.target.type==='shower') return guided.target;
   const job = nextJob(S, player.root.position);
   if (job === 'warehouse') return bay;
   // An existing walk ends by the parcel. A player anywhere inside the
@@ -1281,7 +1319,7 @@ function toggleAutomatic() {
     stopAutomatic('已切换为手动');
     return;
   }
-  if (S.bankrupt || !$('modal').hidden) return;
+  if (S.bankrupt || S.downed || !$('modal').hidden) return;
   cancelInput();
   resting = riding = false;
   automatic = true;
@@ -1290,7 +1328,7 @@ function toggleAutomatic() {
 
 function advanceAutomatic() {
   if (!automatic) return;
-  if (S.bankrupt || !$('modal').hidden) return stopAutomatic();
+  if (S.bankrupt || S.downed || !$('modal').hidden) return stopAutomatic();
   if (action) return;
   const job = nextJob(S, player.root.position);
   const launched = queueShortage(S,Date.now());
@@ -1329,6 +1367,7 @@ function waypoint(p) {
   if (!path.length) {
     const arrived = guided.target;
     guided = null;
+    if(arrived.type==='shower')startShower(arrived);
     if (arrived.type === 'hire' || arrived.type === 'upgrade') {
       openModal(arrived.type === 'hire' ? 'hire' : 'stock');
     }
@@ -1349,7 +1388,7 @@ function cancelInput() {
 
 function autoPick(dt) {
   const pos = player.root.position;
-  const sku = advancePicker(S, pos, dt, !resting && !recovering && !action && $('modal').hidden);
+  const sku = advancePicker(S, pos, dt, !S.downed && !resting && !recovering && !action && $('modal').hidden);
   pickPose = Math.max(0, pickPose - dt);
   if (!inWarehouse(pos)) pickPose = 0;
   if (!sku) return;
@@ -1413,8 +1452,10 @@ for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) $('stick')
     $('knob').style.transform = 'translate(-50%,-50%)'
   }
 });
+let mouseStart=null;
 canvas.onpointerdown = e => {
   if (lptr !== null) return;
+  mouseStart=e.pointerType==='mouse'&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY,t:performance.now()}:null;
   lptr = e.pointerId;
   if (!automatic) guided = null;
   lx = e.clientX;
@@ -1431,7 +1472,7 @@ canvas.onpointermove = e => {
   e.preventDefault()
 };
 for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(k, e => {
-  if (e.pointerId === lptr) lptr = null
+  if(e.pointerId===lptr){if(k==='pointerup'&&mouseStart?.id===e.pointerId&&Math.hypot(e.clientX-mouseStart.x,e.clientY-mouseStart.y)<6&&performance.now()-mouseStart.t<330)punch();mouseStart=null;lptr=null}
 });
 addEventListener('keydown', e => {
   if (tour.active) {
@@ -1524,7 +1565,7 @@ for (const [id, fn] of [
     ['food', food],
     ['guide', guide],
     ['auto', toggleAutomatic],
-    ['interact', use]
+    ['interact', use],['punch',punch],['rescuePlayer',playerClinic],['showerShortcut',()=>{const t=freeShower();if(!t||S.downed)return;stopAutomatic();resting=riding=false;if(distance(player.root.position,t)<1.2)startShower(t);else startRoute(t)}]
   ]) $(id).addEventListener('pointerdown', e => {
   e.preventDefault();
   if ($(id).disabled) return;
@@ -1632,7 +1673,7 @@ function ui(now = Date.now()) {
       food: '补能',
       upgrade: '生产',
       shipping: '发货',
-      vehicle: '驾驶'
+      vehicle: '驾驶',shower:'淋浴',clinic:'医务室'
     })[nearest.type] || '互动'
   }
   if (riding) button = '下车';
@@ -1676,16 +1717,18 @@ function ui(now = Date.now()) {
   $('compass').hidden = !navPoint;
   $('guide').hidden = !target || automatic;
   $('guide').textContent = guided ? '停止' : '带路';
-  $('auto').disabled = S.bankrupt;
+  $('auto').disabled = S.bankrupt||S.downed;
   $('auto').setAttribute('aria-pressed', String(automatic));
   $('autoLabel').textContent = automatic ? '停止自动' : '全自动';
+  if(S.downed){hint=careLeft>0?'医务室救治中':'已被击倒 · 只能爬行';sub=careLeft>0?'还需 '+Math.ceil(careLeft)+' 秒':'摇杆爬行 / 一键救治'}else if(action==='shower'){hint='淋浴清洁中';sub=Math.ceil(actionTime)+' 秒后恢复清洁值'}
+  $('hygieneLabel').textContent='清洁 '+Math.round(S.hygiene)+'% · 生命 '+Math.round(S.hp)+'%';$('hygieneLabel').classList.toggle('low',S.hygiene<23||S.hp<35);$('rescuePlayer').hidden=!S.downed;$('rescuePlayer').disabled=careLeft>0;$('punch').disabled=S.downed||!!action||S.bankrupt;$('showerShortcut').disabled=S.downed||!!action||S.bankrupt;
   $('hint').textContent = hint;
   $('held').textContent = sub;
   $('interact').hidden = automatic || (!riding && (!nearest || atBench));
-  $('interact').disabled = !!action || resting || S.bankrupt;
+  $('interact').disabled = !!action || resting || S.bankrupt||S.downed;
   $('interact').textContent = button;
   $('pack').hidden = !atBench || automatic;
-  $('pack').disabled = !held || resting || S.bankrupt;
+  $('pack').disabled = !held || resting || S.bankrupt || S.downed;
   $('rest').classList.toggle('active', resting);
   $('massage').classList.toggle('active', action === 'massage');
   $('event').style.pointerEvents='auto';$('event').style.cursor='pointer';$('event').onclick=()=>openModal('events');$('event').textContent = S.pendingEvent?'⚑ '+S.pendingEvent.name+' · 点击选择':S.broken ? '设备故障 · 经营里维修' : S.event === '正常运营' ? '' : S.event;
@@ -1733,8 +1776,8 @@ function move(dt) {
       pitch = .162;
     }
   }
-  if (n <= .07 || S.bankrupt || resting || recovering || action === 'massage' || action === 'roll') return false;
-  const speed = (riding ? 5 : running ? 4.2 : 2.6) * (S.energy < 15 ? .58 : 1);
+  if (n <= .07 || (S.bankrupt&&!S.downed) || resting || recovering || ['massage','roll','punch','shower'].includes(action)||careLeft>0) return false;
+  const speed = S.downed?.62:(riding ? 5 : running ? 4.2 : 2.6) * (S.energy < 15 ? .58 : 1);
   const step = Math.min(speed * dt, limit);
   const oldX = p.x,
     oldZ = p.z;
@@ -1764,6 +1807,10 @@ function update(dt) {
   }
   if (holdPack !== null && !action) pack();
   let mode = moving ? 'walk' : pickPose ? 'pick' : 'idle';
+  if(action==='punch')mode='punch';if(action==='shower')mode='shower';
+  if(S.downed){mode=moving?'crawl':'fallen';if(careLeft>0){careLeft=Math.max(0,careLeft-dt);S.playerCare=careLeft;if(!careLeft){S.downed=false;S.hp=100;S.energy=90;S.playerCare=0;toast('救治完成，恢复行动');save()}}}
+  hygieneEffects(player,S.hygiene,S.play*1000);
+  for(const t of showers){t.waterFX.visible=playerShower===t||[...staffActors.values()].some(n=>n.stage==='shower'&&n.shower===t)}
   if (!moving && action === 'pack') mode = 'pack';
   if (resting || recovering) {
     mode = recovering ? 'idle' : 'sit';
@@ -1773,7 +1820,7 @@ function update(dt) {
     mode = 'massage';
     S.energy = Math.min(100, S.energy + dt * 30)
   }
-  player.carry.visible = mode !== 'pack' && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
+  player.carry.visible = !S.downed&&action!=='shower'&&action!=='punch'&&mode !== 'pack' && !resting && !riding && action !== 'massage' && sum(S.order.ready) > 0;
   pose(player, mode, dt);
   const progress = action === 'pack' ? 1 - actionTime / packDuration : 0;
   world.wrapParcel(progress, mode === 'pack' ? player.root : null);
@@ -1788,10 +1835,12 @@ function update(dt) {
       dz = Math.cos(player.root.rotation.y) * 3.7 * dt;
     if (free(p.x + dx, p.z)) p.x += dx;
     if (free(p.x, p.z + dz)) p.z += dz;
-  } else player.g.position.z = 0;
+  } else if(!S.downed)player.g.position.z = 0;
+  if(S.downed&&mode==='fallen'){player.g.rotation.x=Math.PI/2;player.g.position.y=.20;player.g.position.z=-.75}
   if (actionTime > 0) {
     actionTime -= dt;
     if (actionTime <= 0) {
+      if(action==='shower'){S.hygiene=100;S.washes++;playerShower=null;toast('洗干净啦！清洁值 100%');save()}
       action = '';
       uiTick = 1
     }
@@ -1827,13 +1876,13 @@ function frame(dt, now) {
     return;
   }
   const p = player.root.position;
-  const lift = resting ? .94 : packingView ? 1.06 : 1.17;
+  const lift = S.downed?.48:resting ? .94 : packingView ? 1.06 : 1.17;
   camTarget.set(p.x, lift, p.z);
   camOffset.set(Math.sin(viewYaw) * Math.cos(viewPitch), Math.sin(viewPitch), Math.cos(viewYaw) * Math.cos(viewPitch))
     .multiplyScalar(innerWidth < innerHeight ? 3.85 : packingView ? 2.64 : 3.18);
   let d = camAllowed(camTarget, camOffset);
   camDist = d < camDist ? d : camDist + (d - camDist) * (1 - Math.exp(-dt * 10));
-  player.root.visible = camDist > .96;
+  player.root.visible = camDist > .96&&action!=='shower';
   if (!player.root.visible) camTarget.y = resting ? 1.23 : 1.54;
   camera.position.copy(camTarget).add(camOffset.normalize().multiplyScalar(camDist));
   camera.lookAt(camTarget);
@@ -1846,8 +1895,11 @@ function frame(dt, now) {
     a.root.visible = distance(camera.position, w) < 12.6 && !(camera.position.z < -.15 && w.z < 0 && camera.position.x
       > -1);
   }
-  draw(camera, now, S.quality);
+  draw(camera, now, S.quality);drawSpeech();
 }
+const bubbleLayer=$('speechLayer'),bubbleEls=new Map(),speechPos=new T.Vector3();
+function drawSpeech(){camera.updateMatrixWorld();for(const [id,n] of staffActors){let el=bubbleEls.get(id);if(!el){el=document.createElement('div');el.className='speechBubble';bubbleLayer.appendChild(el);bubbleEls.set(id,el)}const p=n.a.root.position;if(!n.speech||S.play>=n.speechUntil||!n.a.root.visible||distance(camera.position,p)>9){el.hidden=true;continue}speechPos.set(p.x,p.y+1.94,p.z).project(camera);if(speechPos.z<-1||speechPos.z>1||Math.abs(speechPos.x)>1.1||Math.abs(speechPos.y)>1.1){el.hidden=true;continue}el.hidden=false;el.textContent=n.speech;el.style.left=((speechPos.x*.5+.5)*100)+'%';el.style.top=((.5-speechPos.y*.5)*100)+'%'}for(const [id,el] of bubbleEls)if(!staffActors.has(id)){el.remove();bubbleEls.delete(id)}}
+if(S.downed&&S.playerCare>0){S.playerCare=0;}
 let last = performance.now();
 
 function loop(now) {
