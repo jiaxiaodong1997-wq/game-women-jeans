@@ -873,7 +873,7 @@ export function makeFactory(T, renderer, scene, SKUS) {
     showers.push(spot);targets.push(spot)
   }
   box(12.55,.34,5.12,1.8,.52,.66,M.leather,true);box(13.35,.74,5.12,.26,.5,.66,M.leather);
-  table(10.25,-1.05,.65,.65);pipe(10.25,.9,-1.05,.13,.19,M.paper);
+  table(9.65,-1.05,.65,.65);pipe(9.65,.9,-1.05,.13,.19,M.paper);
   targets.push({type:'clinic',x:10.55,z:7.6,name:'员工医务室'},{type:'lounge',x:10.5,z:2.6,name:'员工休息室'});
   const staffPackSpots=[{x:packTarget.x,z:packTarget.z-.71,angle:Math.PI/2},{x:packTarget.x,z:packTarget.z+.71,angle:Math.PI/2}];
   for(const [x,z] of [[1.06,6.51],[6.89,6.51]])staffPackSpots.push({x,z:z-.79,angle:0});
