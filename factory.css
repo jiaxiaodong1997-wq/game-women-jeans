@@ -337,3 +337,16 @@ small{font-size:11px;line-height:1.2}
 #punch{background:#82483deb}#rescuePlayer{background:#a04d49;border-color:#ffd3ae;animation:emergencyPulse 1.5s infinite}#showerShortcut{background:#286a71e8}
 @keyframes emergencyPulse{50%{box-shadow:0 0 10px #ff8e70}}
 @media(max-height:440px){#punch,#showerShortcut,#rescuePlayer{padding:5px 7px;font-size:10px}.speechBubble{font-size:10px;padding:4px 6px}}
+
+/* Combat HUD and health indicators */
+.hpLine{gap:5px;color:#ffb0a1;font-size:10px;font-weight:800;margin-top:5px}
+.hpTrack{flex:1;min-width:36px;height:6px;background:#28191ed9;border:1px solid #fda09b54;border-radius:4px;overflow:hidden}
+.hpTrack i{display:block;width:100%;height:100%;background:linear-gradient(90deg,#bc343d,#ff8175);transition:width .16s}
+.npcHealth{position:absolute;transform:translate(-50%,-8%);pointer-events:none;text-align:center;min-width:62px;color:#fff;text-shadow:0 1px 3px #000;font-size:9px;font-weight:800}
+.npcHealth i{display:block;height:5px;background:#281b21d9;border:1px solid #ffffff9c;border-radius:3px;overflow:hidden;margin:1px 0 0}
+.npcHealth b{display:block;height:100%;background:linear-gradient(90deg,#d63d42,#ff7d70)}
+#weapon{pointer-events:auto;background:#3f5369e8;border:1px solid #c0d7ef64;color:#fff;padding:8px 10px;border-radius:9px;font-size:11px;font-weight:800;white-space:nowrap}
+#crosshair{position:absolute;left:50%;top:50%;width:26px;height:26px;transform:translate(-50%,-50%);pointer-events:none;color:#f9f9e9;filter:drop-shadow(0 1px 2px #000)}
+#crosshair i,#crosshair b{position:absolute;display:block;background:currentColor;left:50%;top:50%;transform:translate(-50%,-50%)}
+#crosshair i{height:2px;width:24px}#crosshair b{width:2px;height:24px}#crosshair.hit{color:#ff7770;transform:translate(-50%,-50%) rotate(45deg)}
+@media(max-height:440px){#weapon{font-size:10px;padding:5px 6px}.hpLine{font-size:9px}.npcHealth{font-size:8px;min-width:49px}}
